@@ -1,0 +1,74 @@
+# Full run: all four conditions on the annotation set (60 reviews) and the automatic
+# set (500 reviews) with Qwen2.5-7B-Instruct. Resumable: if the job dies, apply it again
+# (delete the old job first) and finished reviews are skipped.
+#   kubectl delete job ksankaran-spoilers-pipeline --ignore-not-found
+#   kubectl apply -f k8s/pipeline-job.yaml
+#   kubectl logs -f job/ksankaran-spoilers-pipeline
+# Outputs: /work/pvc/runs/qwen7b/{annotation,auto} on the ksankaran-spoilers claim.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ksankaran-spoilers-pipeline
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              # Same GPU list as the smoke job: 24 GB+, Ampere or newer (bfloat16).
+              - key: nvidia.com/gpu.product
+                operator: In
+                values:
+                - NVIDIA-A10
+                - NVIDIA-GeForce-RTX-3090
+                - NVIDIA-GeForce-RTX-4090
+                - NVIDIA-L40
+                - NVIDIA-L40S
+                - NVIDIA-L4
+                - NVIDIA-RTX-A5000
+                - NVIDIA-RTX-A6000
+                - NVIDIA-A40
+                - NVIDIA-RTX-5000-Ada-Generation
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - ry-gpu-08.sdsc.optiputer.net
+      containers:
+      - name: pipeline
+        image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+        envFrom:
+        - secretRef:
+            name: ksankaran-hf
+        env:
+        - name: HF_HOME
+          value: /work/pvc/hf
+        command: [bash, -c]
+        args:
+        - |
+          set -e
+          apt-get update -qq && apt-get install -y -qq git > /dev/null
+          git clone --depth 1 https://github.com/karsan377/spoiler-detector-rewriter.git /work/repo
+          cd /work/repo
+          git log -1 --oneline
+          bash scripts/cluster_setup.sh
+          for set in annotation auto; do
+            python scripts/run_pipeline.py \
+              --input data/eval_sets/$set.jsonl \
+              --backend hf --model Qwen/Qwen2.5-7B-Instruct --batch-size 8 \
+              --out /work/pvc/runs/qwen7b/$set
+          done
+        resources:
+          requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+          limits:   {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+        volumeMounts:
+        - name: pvc
+          mountPath: /work/pvc
+      volumes:
+      - name: pvc
+        persistentVolumeClaim:
+          claimName: ksankaran-spoilers

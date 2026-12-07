@@ -28,12 +28,32 @@ Sub-questions:
 - About half of reviews (10,070 of the first 20,000) have sentences glued together without a space (`life sentence.After opening`), because paragraph breaks were removed. The sentence splitter must insert a break at `[a-z][.!?][A-Z]` before splitting, or sentence-level labels will be wrong.
 - `rating` is available per review, so "does the rewrite still match the user's score?" is a usable check for critique preservation (section 5.2).
 
-**Splits (by movie, never by review):**
-- Development: about 5 movies, used only to write prompts and annotation guidelines. Lecture 9 (out-of-domain evaluation) motivates keeping these separate.
-- Test: the remaining movies, sampled for the evaluation set.
-- Evaluation set: about 60 reviews from several films: 50 flagged, 10 unflagged. Two or three of the 10 unflagged reviews should mention characters or plot events, so the test checks over-editing on hard cases.
+**Splits (by movie, never by review), seed 42** (`scripts/prepare_data.py`, `src/spoilers/data.py`):
 
-**Weak labels for training the detector:** `is_spoiler` is review-level. Each sentence inherits the review label, which is noisy: many sentences in a spoiler review are pure opinion. Mitigation: label a sentence as a likely spoiler only if its content overlaps a synopsis passage above a similarity threshold (tuned on dev). Report this heuristic as a limitation.
+| Split | Movies | Reviews sampled | Spoiler reviews | Use |
+|---|---|---|---|---|
+| guideline | 5 | 500 | 250 | prompts, few-shot demos, annotation guideline |
+| test | 100 | 9,491 | 4,520 | evaluation sets |
+| val | 100 | 3,974 | 1,974 | thresholds, retrieval settings |
+| train | 1,134 | 66,273 | 32,333 | judge training |
+
+Reviews are reservoir-sampled up to a cap per (movie, label) pair (train 30, val 20, test 50), which balances the classes and stops popular movies dominating. Lecture 9 (out-of-domain evaluation) motivates the movie-level split.
+
+**Evaluation sets** (`scripts/build_eval_sets.py`):
+- `annotation`: 60 test reviews (4-20 sentences, 733 sentences in total) from 12 movies: 50 spoiler-flagged and 10 unflagged. The 10 unflagged reviews are the ones with the most synopsis overlap, so they test over-editing on plot talk that is not a spoiler. Blank labelling sheets per annotator are in `data/annotation/`; they omit `is_spoiler`, so labelling is blind.
+- `auto`: 500 other test reviews (250/250, 6,031 sentences) for automatic metrics.
+- `guideline`: 20 guideline-split reviews for prompt work.
+
+**Finding: lexical synopsis overlap does not identify spoiler sentences.** The earlier plan was to make weak sentence labels from TF-IDF overlap between review sentences and synopsis passages. On the val split, max overlap barely separates sentences from spoiler and non-spoiler reviews:
+
+| Overlap signal | Sentence-level AUC vs review label |
+|---|---|
+| plain overlap with any passage | 0.528 |
+| overlap after masking summary (premise) terms | 0.521 |
+| overlap with last third of synopsis (endings) | 0.529 |
+| review-level max of masked overlap | 0.602 (review-level) |
+
+Non-spoiler reviews retell the premise and name characters, so they overlap the synopsis about as much as spoiler reviews do, and many spoilers are paraphrased or implied rather than worded like the synopsis. We dropped overlap-based weak labels. This result belongs in the paper: it is the motivation for detection with a language model that reads the plot rather than matching words.
 
 **Human annotation:** each group member labels independently; disagreements are resolved by discussion. Record the guideline version. Report agreement (for example, Cohen's kappa over the sentence labels for each pair of annotators).
 
@@ -41,13 +61,25 @@ Sub-questions:
 
 ### 3.1 Sentence-level spoiler detector (stage 1)
 
-Three candidates, in order of effort:
+Because there are no usable sentence labels for training (section 2), stage 1 is the same prompted instruction-tuned model as the rewriter (`src/spoilers/prompts.py`). It sees the numbered review sentences plus the condition's plot context and answers with a JSON list of spoiler sentence numbers. Detection quality is measured against the human sentence labels.
 
-1. **Logistic regression over TF-IDF features** (Lecture 4: logistic regression and gradient descent). Input: sentence, plus optional overlap features with the synopsis. This is the cheapest baseline and makes the error analysis easy to read.
-2. **Encoder classifier** (Lectures 6-7: encoder models, MLM, `[CLS]`). Fine-tune a BERT-style model with the sentence as the first segment and the best-matching synopsis passage as the second segment. This is sequence-pair classification (Lecture 9).
-3. **Decoder classifier:** skip unless time remains.
+### 3.1b Independent review-level judge
 
-Train with cross-entropy on weak labels; tune the threshold on dev to maximise recall, since a missed spoiler costs more than an extra edit (the earlier En-List project made the same trade-off, lowering its threshold to 0.195).
+A separate classifier scores whole reviews for spoiler probability, before and after editing (`scripts/train_tfidf_judge.py`). `is_spoiler` is a clean label at the review level, so this classifier can be trained on it directly. It is a different model family from the LLM, so the rewriter is not graded by its own judge.
+
+TF-IDF (1-2 grams) + logistic regression (Lecture 4). Two shortcuts had to be removed:
+- **Self-declared warnings.** The top features at first were `spoilers`, `spoiler`, `warning`, `spoiler alert`, `may contain`. They say nothing about whether the text reveals the plot, and a rewriter could fool the judge by deleting them. The judge masks them (`mask_spoiler_warnings` in `src/spoilers/text.py`).
+- **Reviewer identity.** Prolific reviewers have signature formats (`Dir:`, `Score: 10`, their own name), and the same reviewers write in both train and test movies. Training drops reviews by anyone who also wrote a val or test review (66,273 → 44,123 training reviews).
+
+| Judge version | Test AUC | Test F1 | Test MCC |
+|---|---|---|---|
+| raw text | 0.744 | 0.684 | 0.335 |
+| + warnings masked | 0.730 | 0.680 | 0.275 |
+| + val/test reviewers removed from training | 0.721 | 0.682 | 0.289 |
+
+The final judge's top spoiler features are content: `killed`, `died`, `ending`, `dies`, `death`, `the end`. These are both shortcuts Lecture 9 warns about (heuristics that work on most training examples), and both are worth a paragraph in the paper.
+
+A BERT review-level judge (Lectures 6-7, 9) is a possible upgrade if the TF-IDF judge proves too weak; it would run on NRP.
 
 ### 3.2 Retrieval (for the retrieval-assisted condition)
 
@@ -73,18 +105,20 @@ If (a) outputs are used to train (b), say so in the paper: (b) then partly learn
 
 Running open-weights models locally (rather than through a commercial API) also keeps results reproducible, and it is needed anyway for perplexity in section 5.3.
 
+**Current model:** Qwen2.5-7B-Instruct (open weights, not gated), bfloat16, greedy decoding, batch size 8. It fits on one 24 GB GPU.
+
 **Compute plan:** NRP for 7-8B inference, LoRA fine-tuning, and BERT fine-tuning. DataHub as backup or for smaller jobs (TF-IDF baseline, BERTScore, sentiment scoring). Data preprocessing and annotation run on laptops.
 
 ## 4. Conditions
 
 | Condition | Detection input | Rewrite input |
 |---|---|---|
-| Sentence deletion | review sentence | none (delete flagged) |
+| Sentence deletion | review | none (delete flagged) |
 | Review-only rewrite | review | flagged sentence + review |
 | Summary-only rewrite | review + summary | flagged sentence + review + summary |
-| Retrieval-assisted rewrite | review + retrieved passages | flagged sentence + review + summary |
+| Retrieval-assisted rewrite | review + summary + retrieved passages | flagged sentence + review + summary |
 
-Keep the detector fixed across the three rewrite conditions so only the rewrite-side context changes. Use the same detector outputs for deletion, so deletion and rewriting start from the same flags.
+Deletion and review-only rewriting share one detection run, so they start from the same flags and differ only in what happens to a flagged sentence. The rewriter never sees synopsis passages, even in the retrieval condition: passages help recognise spoilers, but giving them to the generator invites it to copy plot details back in. Implemented in `src/spoilers/pipeline.py`; retrieval takes the top-1 passage per sentence and keeps at most 8 per review.
 
 Run all four conditions with the prompted rewriter (a). Run the fine-tuned rewriter (b) on the best-performing context condition only, so the prompted-vs-fine-tuned comparison costs one extra run instead of four.
 
@@ -96,7 +130,7 @@ Three axes, following the proposal. Each metric has a lecture anchor.
 
 ### 5.1 Spoiler removal
 - **Detection quality** on the human-labelled sentences: precision, recall, F1, and Matthews correlation (Lecture 9 lists MCC for classification). Report class-balanced numbers, since most sentences are not spoilers.
-- **Residual spoilers:** run the *independent* detector on rewritten reviews. The independent detector should be a different model family from stage 1 (for example, a TF-IDF logistic regression if stage 1 is BERT), so we do not grade the rewriter with its own judge. Report the fraction of reviews still flagged.
+- **Residual spoilers:** run the independent judge (section 3.1b) on original and edited reviews. Report the fraction still flagged and the mean drop in spoiler probability (`scripts/evaluate.py`).
 - **Synopsis overlap:** for each rewritten sentence, the highest TF-IDF overlap with any synopsis passage. Lower is better.
 
 ### 5.2 Critique preservation
@@ -129,7 +163,8 @@ Add a small **control set** of 20 sentences that name synopsis characters withou
 
 | Risk | Mitigation |
 |---|---|
-| Weak sentence labels make the detector learn review-level signal | Human-labelled test set; overlap-based relabelling; report the limitation |
+| No sentence-level training labels (overlap labels failed, section 2) | Prompted LLM detector, measured against human sentence labels |
+| The judge learns shortcuts | Warnings masked, reviewer overlap removed (section 3.1b); inspect top features after any change |
 | 60 reviews is small | Bootstrap CIs; avoid strong claims; label more if time |
 | Rewriter has no gold targets | Option (a) first; be explicit in the paper about what is and is not fine-tuned |
 | Judging with the same model that rewrote | Independent detector (section 5.1) |

@@ -1,0 +1,83 @@
+# Smoke test: run all four conditions on the first 8 automatic-set reviews with
+# Qwen2.5-7B-Instruct. Checks the clone, install, data download, model download,
+# chat template, and output parsing end to end. Also warms the model cache on the PVC.
+#   kubectl apply -f k8s/pipeline-smoke-job.yaml
+#   kubectl logs -f job/ksankaran-spoilers-smoke
+# Outputs: /work/pvc/runs/smoke on the ksankaran-spoilers claim (see k8s/pvc.yaml).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ksankaran-spoilers-smoke
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              # 24 GB+ and Ampere or newer: the 7B model runs in bfloat16 (~15 GB),
+              # which older GPUs (V100, T4, Turing) do not support.
+              - key: nvidia.com/gpu.product
+                operator: In
+                values:
+                - NVIDIA-A10
+                - NVIDIA-GeForce-RTX-3090
+                - NVIDIA-GeForce-RTX-4090
+                - NVIDIA-L40
+                - NVIDIA-L40S
+                - NVIDIA-L4
+                - NVIDIA-RTX-A5000
+                - NVIDIA-RTX-A6000
+                - NVIDIA-A40
+                - NVIDIA-RTX-5000-Ada-Generation
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - ry-gpu-08.sdsc.optiputer.net
+      containers:
+      - name: smoke
+        image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+        envFrom:
+        - secretRef:
+            name: ksankaran-hf
+        env:
+        - name: HF_HOME
+          value: /work/pvc/hf
+        command: [bash, -c]
+        args:
+        - |
+          set -e
+          apt-get update -qq && apt-get install -y -qq git > /dev/null
+          git clone --depth 1 https://github.com/karsan377/spoiler-detector-rewriter.git /work/repo
+          cd /work/repo
+          git log -1 --oneline
+          bash scripts/cluster_setup.sh
+          timeout 3600 python scripts/run_pipeline.py \
+            --input data/eval_sets/auto.jsonl \
+            --backend hf --model Qwen/Qwen2.5-7B-Instruct --batch-size 8 \
+            --limit 8 \
+            --out /work/pvc/runs/smoke
+          python - <<'EOF'
+          import json
+          for c in ["deletion", "review_only", "summary", "retrieval"]:
+              rows = [json.loads(l) for l in open(f"/work/pvc/runs/smoke/output_{c}.jsonl")]
+              print(f"== {c}: {sum(len(r['edits']) for r in rows)} edits over {len(rows)} reviews")
+              for r in rows:
+                  for e in r["edits"][:2]:
+                      print("  ORIG:", e["original"][:200])
+                      print("  NEW: ", (e["rewrite"] or "[deleted]")[:200])
+          EOF
+        resources:
+          requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+          limits:   {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+        volumeMounts:
+        - name: pvc
+          mountPath: /work/pvc
+      volumes:
+      - name: pvc
+        persistentVolumeClaim:
+          claimName: ksankaran-spoilers

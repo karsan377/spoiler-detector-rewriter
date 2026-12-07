@@ -1,1 +1,3 @@
-kagglehub>=1.0
+# Local setup: pip install -r requirements.txt
+# Cluster GPU jobs install with: pip install -e ".[gpu]"
+-e .[data,dev]

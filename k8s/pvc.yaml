@@ -1,0 +1,15 @@
+# Persistent storage for the spoiler project: the Hugging Face model cache (so the
+# ~15 GB Qwen weights download once) and pipeline outputs. Outlives jobs, so a failed
+# job keeps its partial outputs and the pipeline resumes from them.
+# Create once:  kubectl apply -f k8s/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksankaran-spoilers
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: rook-ceph-block
+  resources:
+    requests:
+      storage: 50Gi
