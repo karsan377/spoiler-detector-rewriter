@@ -1,6 +1,6 @@
 # Spoiler Detector-Rewriter
 
-Remove spoilers from IMDb reviews by rewriting the spoiling sentences instead of hiding the whole review, using the movie's plot summary and synopsis as context. Final project for LIGN 167. See [PROPOSAL.md](PROPOSAL.md) for the proposal and [DESIGN.md](DESIGN.md) for the current design and findings.
+Remove spoilers from IMDb reviews by rewriting the spoiling sentences instead of hiding the whole review, using the movie's plot summary and synopsis as context. Final project for LIGN 167. See [PROPOSAL.md](PROPOSAL.md) for the proposal, [DESIGN.md](DESIGN.md) for the current design and findings, and [results/](results/README.md) for report-ready tables, figures and examples.
 
 ## Status (as of 7 Dec 2026)
 

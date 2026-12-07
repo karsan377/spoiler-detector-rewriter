@@ -1,0 +1,5 @@
+overlap signal,AUC
+sentence: max overlap with any synopsis passage,0.528
+sentence: overlap after masking summary (premise) terms,0.521
+sentence: overlap with the last third of the synopsis,0.529
+review: max of masked sentence overlap,0.602

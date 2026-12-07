@@ -1,0 +1,7 @@
+set,mode,"flag rate, spoiler reviews","flag rate, clean reviews","any flag, spoiler reviews","any flag, clean reviews",review AUC
+auto,none,0.214,0.160,0.720,0.568,0.581
+auto,summary,0.200,0.119,0.740,0.504,0.625
+auto,retrieval,0.326,0.278,0.944,0.816,0.563
+annotation,none,0.209,0.210,0.840,0.800,0.503
+annotation,summary,0.192,0.197,0.820,0.700,0.476
+annotation,retrieval,0.352,0.357,0.980,0.900,0.505
