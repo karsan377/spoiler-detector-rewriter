@@ -17,21 +17,39 @@ class ChatModel(Protocol):
     def generate(self, conversations: list[list[dict]], max_new_tokens: int) -> list[str]: ...
 
 
+def pick_device(requested: str = "auto") -> str:
+    import torch
+
+    if requested != "auto":
+        return requested
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():  # Apple Silicon laptops
+        return "mps"
+    return "cpu"
+
+
+# bfloat16 needs an Ampere+ NVIDIA GPU; Apple MPS handles float16; CPUs are safest in float32.
+_DTYPE = {"cuda": "bfloat16", "mps": "float16", "cpu": "float32"}
+
+
 class HFChat:
-    def __init__(self, model_name: str, batch_size: int = 8, dtype: str = "bfloat16"):
+    def __init__(self, model_name: str, batch_size: int = 8, device: str = "auto"):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.name = model_name
         self.batch_size = batch_size
         self.torch = torch
+        self.device = pick_device(device)
         self.tokenizer = AutoTokenizer.from_pretrained(model_name, padding_side="left")
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
         self.model = AutoModelForCausalLM.from_pretrained(
-            model_name, torch_dtype=getattr(torch, dtype), device_map="auto"
-        )
+            model_name, torch_dtype=getattr(torch, _DTYPE[self.device.split(":")[0]])
+        ).to(self.device)
         self.model.eval()
+        print(f"loaded {model_name} on {self.device} ({_DTYPE[self.device.split(':')[0]]})")
 
     def generate(self, conversations: list[list[dict]], max_new_tokens: int) -> list[str]:
         outputs: list[str] = []
@@ -73,9 +91,9 @@ class MockChat:
         return out
 
 
-def load_chat_model(backend: str, model_name: str, batch_size: int) -> ChatModel:
+def load_chat_model(backend: str, model_name: str, batch_size: int, device: str = "auto") -> ChatModel:
     if backend == "mock":
         return MockChat()
     if backend == "hf":
-        return HFChat(model_name, batch_size=batch_size)
+        return HFChat(model_name, batch_size=batch_size, device=device)
     raise ValueError(f"unknown backend: {backend}")

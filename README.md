@@ -37,9 +37,34 @@ python scripts/evaluate.py --run outputs/runs/mock
 
 All splits and samples are seeded (42), so every machine builds identical sets.
 
+## Who needs a GPU?
+
+Only the LLM step (`scripts/run_pipeline.py --backend hf`). Everything else (data prep, eval sets, annotation sheets, the judge, evaluation) runs on any laptop CPU in under a minute each.
+
+| Where | Model | Good for |
+|---|---|---|
+| Laptop, mock backend | none | testing code changes |
+| Laptop, CPU or Apple Silicon GPU (MPS) | `Qwen/Qwen2.5-0.5B-Instruct` or `-1.5B-Instruct` | trying prompt changes on a few reviews |
+| DataHub GPU | 3B if the GPU has ~12 GB (check `nvidia-smi`), 7B if it has 24 GB+ | larger prompt experiments |
+| Nautilus (NRP) | `Qwen/Qwen2.5-7B-Instruct` | the reported results |
+
+All reported numbers must come from one model (the 7B on Nautilus). Small models are only for development: the 0.5B model flags nearly every sentence as a spoiler.
+
+Laptop run with a small model:
+
+```bash
+pip install -e ".[local]"    # adds torch + transformers
+python scripts/run_pipeline.py --input data/eval_sets/guideline.jsonl --backend hf \
+    --model Qwen/Qwen2.5-1.5B-Instruct --batch-size 4 --limit 5 --out outputs/runs/dev
+```
+
+`--device` defaults to `auto` (CUDA, then Apple MPS, then CPU). Use the `guideline` set for prompt work, never `annotation` or `auto`: those are the test sets.
+
 ## Running on Nautilus
 
-Jobs clone this repo from GitHub `main`, so push before applying a job. The model cache and outputs live on the `ksankaran-spoilers` claim.
+To use Nautilus, a teammate signs in once at the NRP portal (nrp.ai) with their UCSD login, asks the namespace admin to add them to the namespace, and downloads their own kubeconfig from the portal. They then run the same `kubectl` commands. Job names start with `ksankaran-`; rename `metadata.name` in a copy so two people's jobs don't collide.
+
+Jobs clone this repo from GitHub `main`, so push before applying a job. After `kubectl apply`, the pod can take a few minutes to appear and then sit in `Pending` until a GPU frees up; `kubectl logs -f` fails with "timed out waiting for the condition" until it is running. Check with `kubectl get pods | grep spoilers`. The model cache and outputs live on the `ksankaran-spoilers` claim.
 
 ```bash
 kubectl apply -f k8s/pvc.yaml                   # once

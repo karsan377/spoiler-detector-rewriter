@@ -20,6 +20,12 @@ gpu = [
     "transformers==4.46.3",
     "accelerate==1.1.1",
 ]
+# Laptops (CPU or Apple MPS) that want to run a small model locally.
+local = [
+    "torch>=2.2",
+    "transformers==4.46.3",
+    "accelerate==1.1.1",
+]
 dev = ["pytest>=7"]
 
 [tool.setuptools.packages.find]

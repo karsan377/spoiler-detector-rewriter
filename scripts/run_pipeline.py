@@ -29,6 +29,7 @@ def main() -> None:
     ap.add_argument("--backend", choices=["hf", "mock"], default="hf")
     ap.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
     ap.add_argument("--batch-size", type=int, default=8)
+    ap.add_argument("--device", default="auto", help="auto picks cuda, then Apple mps, then cpu")
     ap.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
     ap.add_argument("--top-k", type=int, default=1)
     ap.add_argument("--max-passages", type=int, default=8)
@@ -44,7 +45,7 @@ def main() -> None:
         json.dumps({**vars(args), "input": str(args.input), "processed": str(args.processed), "out": str(args.out),
                     "pipeline": cfg.__dict__}, indent=2)
     )
-    model = load_chat_model(args.backend, args.model, args.batch_size)
+    model = load_chat_model(args.backend, args.model, args.batch_size, args.device)
     t0 = time.time()
     run_all(model, reviews, movies, args.out, args.conditions, cfg)
     print(f"done in {time.time() - t0:.0f}s -> {args.out}")

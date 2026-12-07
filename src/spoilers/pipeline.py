@@ -33,7 +33,9 @@ REWRITE_MODE = {"review_only": "none", "summary": "summary", "retrieval": "summa
 class PipelineConfig:
     top_k: int = 1  # passages retrieved per review sentence
     max_passages: int = 8  # cap on the union of retrieved passages per review
-    detect_max_new_tokens: int = 48
+    # Room for a list naming every sentence of a 25-sentence review ("[1, 2, ..., 25]"
+    # is ~75 tokens). 48 truncated long lists and they failed to parse.
+    detect_max_new_tokens: int = 128
     rewrite_max_new_tokens: int = 96
     chunk_size: int = 64
 
