@@ -88,8 +88,12 @@ def test_mask_quote_and_splice():
     assert mask_quote(s, "not in it") is None
     assert mask_quote("Bob dies.", "Bob dies") is None  # whole sentence: fall back to rewriting
     assert "Bob dies" not in infill_messages(masked)[-1]["content"]
-    assert splice_infill(masked, parse_infill("the ending is wild")) == "Great acting, and (spoiler) the ending is wild lol."
-    assert splice_infill("The twist where [...] is dumb.", parse_infill("[NONE]")) == "The twist where is dumb."
-    assert splice_infill("I cried when [...], honestly.", "") == "I cried when, honestly."
+    assert splice_infill(masked, parse_infill("the ending")) == "Great acting, and (spoiler) the ending lol."
+    # Free text is never accepted: the model invents events when allowed to.
+    assert parse_infill("she faked her death") == ""
+    assert parse_infill("[ NONE ]") == "" and parse_infill("[The Ending].") == "the ending"
+    assert splice_infill("I cried when [...], honestly.", "") == "I cried, honestly."
+    assert splice_infill("It hits home and [...].", "") == "It hits home."
     assert splice_infill("[...].", "") is None
-    assert parse_infill("Great acting, and the ending is wild and so on and on lol.") == ""
+    assert splice_infill("It was great, and [...].", "") == "It was great."
+    assert splice_infill("I saw no change, where [...], which we did.", "") == "I saw no change, which we did."

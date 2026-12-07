@@ -2,6 +2,47 @@
 
 Remove spoilers from IMDb reviews by rewriting the spoiling sentences instead of hiding the whole review, using the movie's plot summary and synopsis as context. Final project for LIGN 167. See [PROPOSAL.md](PROPOSAL.md) for the proposal and [DESIGN.md](DESIGN.md) for the current design and findings.
 
+## Status (as of 7 Dec 2026)
+
+**How it works.** One model, Qwen2.5-7B-Instruct, runs in two stages. First it flags spoiler sentences. Then it rewrites them. We compare four conditions, which differ in how much plot information the model gets:
+
+| Condition | What happens to flagged sentences | Plot information given |
+|---|---|---|
+| deletion | deleted | none |
+| review-only | rewritten | none |
+| summary | rewritten | IMDb plot summary (the premise) |
+| retrieval | rewritten | summary, plus the synopsis passages that best match each review sentence |
+
+An independent classifier, the "judge", scores each whole review for spoilers before and after editing.
+
+**Done**
+- **Data.** 573,913 IMDb reviews, of which 538,828 belong to the 1,339 movies with a usable plot summary and synopsis. The data is cleaned, split by movie, and sampled into evaluation sets. See [DESIGN.md](DESIGN.md) section 2.
+- **Evaluation sets.**
+
+  | Set | Reviews | Use |
+  |---|---|---|
+  | `annotation` | 60 | test set for human sentence labels; blank labelling sheets are in `data/annotation/` |
+  | `auto` | 500 | test set for automatic metrics |
+  | `dev` | 200 | prompt tuning |
+  | `guideline` | 20 | prompt tuning and writing the labelling guideline |
+
+- **Finding: word overlap with the synopsis doesn't detect spoilers.** We tested TF-IDF overlap between each review sentence and the synopsis. Its AUC is about 0.52, so we dropped it as a source of labels. This is worth a paragraph in the paper.
+- **Judge.** TF-IDF plus logistic regression, AUC 0.72 on the test set. It was cleaned of two shortcuts: reviewers' own "spoiler warning" lines, and reviewer identity.
+- **First full run.** All four conditions ran on both test sets, using the original prompts (about 95 minutes on one GPU). Results are in DESIGN.md. The prompts flagged far too many sentences and toned down reviewers' opinions, which led to the tuning below.
+- **Prompt tuning** on the `dev` and `guideline` sets only, never the test sets. Clean reviews (not marked as spoilers on IMDb) now get far fewer flags. In the retrieval condition, the share of clean sentences flagged fell from 22% to 7%. See [DESIGN.md](DESIGN.md) section 3.4 for each version and the reason for each change.
+
+**In progress: the rewriter**
+- **v7 (latest).** The code cuts out the exact words the detector quoted as the spoiler, and fills the gap with a fixed vague phrase ("the ending", "what happens") or nothing. The spoiler is reliably gone, and every other word stays exactly as the reviewer wrote it.
+- **Problem:** some sentences come out as ungrammatical fragments, for example "This movie shines in how much.". When we let the model write the filler itself, it invented events, some of them new spoilers: "He'll get mauled by a grizzly bear" became "He'll die".
+- **Trade-off:** across all the versions we tried, the rewriter could keep any two of these three but never all three: removing the spoiler, keeping the reviewer's words, and keeping the sentence grammatical. This trade-off is a result for the paper.
+
+**Next**
+1. **Human annotation (the most important step).** Agree on a labelling guideline using the `guideline` set, then each person labels the 60 `annotation` reviews in their sheet. These labels are our only real measure of whether detection works, and they give us annotator agreement.
+2. **Re-run the test sets** with the final prompts as one Nautilus job, about 95 minutes.
+3. **Quality metrics on GPU:** sentiment kept, BERTScore, perplexity.
+4. **Optional:** a fine-tuned rewriter for comparison, and a BERT judge.
+5. **Paper:** 8 pages, ACL format.
+
 ## Layout
 
 | Path | What it is |

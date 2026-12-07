@@ -63,21 +63,23 @@ _REWRITE_SYSTEM = (
 
 _INFILL_SYSTEM = (
     "You are an editor who removes spoilers from movie reviews. A spoiler has been cut out of "
-    "the sentence below and replaced with [...]. Give the words to put in place of [...] so the "
-    "sentence reads naturally: a short vague phrase that says nothing about what happens in "
-    "the story, such as 'what happens', 'the ending', or 'the truth'. Never mention a story "
-    "event, outcome, or character fate, and never add an opinion. If the sentence reads fine "
-    "with the gap simply removed, answer exactly [NONE]. Answer with the replacement words "
-    "only, not the whole sentence."
+    "the sentence below and replaced with [...]. Choose what to put in place of [...] so the "
+    "sentence reads as naturally as possible. Answer with exactly one of: what happens, the "
+    "ending, the story, something, [NONE]. Answer [NONE] if the sentence reads best with the "
+    "gap simply removed. Never write anything else."
 )
+
+# The only fillers accepted. Anything else the model writes (it invents events, e.g.
+# "he'll die" or "she faked her death", when allowed free text) is treated as [NONE].
+ALLOWED_FILLERS = ("what happens", "the ending", "the story", "something")
 
 # (sentence with the spoiler cut out, words to put in the gap)
 _INFILL_FEWSHOT = [
-    ("When we learn [...], the film finally comes alive.", "the truth"),
-    ("The stupid twist where [...] is lazy garbage.", "it all comes out"),
-    ("Reyes is great, the island looks amazing and (spoiler alert) [...] lol.", "the ending is something else"),
+    ("When we learn [...], the film finally comes alive.", "what happens"),
+    ("The stupid twist where [...] is lazy garbage.", "[NONE]"),
+    ("Reyes is great, the island looks amazing and (spoiler alert) [...] lol.", "the ending"),
     ("The score is gorgeous, and the shot of Mara relighting the lamp alone [...] made me tear up.", "[NONE]"),
-    ("I loved it, especially when [...].", "everything comes together"),
+    ("I loved it, especially [...].", "the ending"),
 ]
 MASK = "[...]"
 
@@ -106,14 +108,10 @@ def infill_messages(masked: str) -> list[dict]:
 
 
 def parse_infill(text: str) -> str:
-    """The gap filler from the model's answer; '' for [NONE] or an empty answer."""
-    line = (text or "").strip().splitlines()[0].strip().strip('"').strip() if (text or "").strip() else ""
-    if not line or "[NONE]" in line.upper():
-        return ""
-    # If the model answered with a whole sentence anyway, the filler is unusable: drop the gap.
-    if len(_WORD.findall(line.lower())) > 8:
-        return ""
-    return line.rstrip(".")
+    """The gap filler: one of ALLOWED_FILLERS, or '' for [NONE] and anything else."""
+    line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
+    line = re.sub(r"[\[\]\"'.]", "", line).strip().lower()
+    return line if line in ALLOWED_FILLERS else ""
 
 
 def splice_infill(masked: str, filler: str) -> str | None:
@@ -122,6 +120,11 @@ def splice_infill(masked: str, filler: str) -> str | None:
     out = re.sub(r"\(\s*\)", "", out)  # an emptied parenthesis
     out = re.sub(r"\s+([,.;:!?)])", r"\1", out)
     out = re.sub(r"([,;:])\s*([,;:.!?])", r"\2", out)  # ", ." -> "."
+    # A conjunction or preposition left dangling before the end or a comma: "and." -> "."
+    out = re.sub(r"\s+(?:and|but|or|so|where|when|that|which|with|to|of|after|before|until|then)\s*([,.;:!?]|$)",
+                 r"\1", out, flags=re.I)
+    out = re.sub(r"\s+([,.;:!?)])", r"\1", out)
+    out = re.sub(r"([,;:])\s*([,;:.!?])", r"\2", out)  # again, after the dangling-word removal
     out = re.sub(r"\s{2,}", " ", out).strip()
     out = re.sub(r"^[,;:\s]+", "", out)
     if len(_WORD.findall(out.lower())) < 2:
