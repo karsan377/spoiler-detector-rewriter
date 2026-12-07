@@ -42,6 +42,9 @@ spec:
         env:
         - name: HF_HOME
           value: /work/pvc/hf
+        # Print progress lines immediately; Python buffers stdout when it is not a terminal.
+        - name: PYTHONUNBUFFERED
+          value: "1"
         command: [bash, -c]
         args:
         - |

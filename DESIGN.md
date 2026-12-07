@@ -61,7 +61,13 @@ Non-spoiler reviews retell the premise and name characters, so they overlap the 
 
 ### 3.1 Sentence-level spoiler detector (stage 1)
 
-Because there are no usable sentence labels for training (section 2), stage 1 is the same prompted instruction-tuned model as the rewriter (`src/spoilers/prompts.py`). It sees the numbered review sentences plus the condition's plot context and answers with a JSON list of spoiler sentence numbers. Detection quality is measured against the human sentence labels.
+Because there are no usable sentence labels for training (section 2), stage 1 is the same prompted instruction-tuned model as the rewriter (`src/spoilers/prompts.py`). It sees the numbered review sentences plus the condition's plot context. For each spoiler sentence it answers with the sentence number, the shortest phrase from the sentence that gives the event away (`quote`), and the event revealed (`reveals`):
+
+```
+[{"n": 4, "quote": "he dies at the end", "reveals": "the main character dies"}]
+```
+
+The quote is checked in code: a flag whose quote is not in any review sentence is dropped (the model was describing the synopsis, not the review), and a flag whose quote is in a different sentence moves there (the model numbered off by one). Detection quality is measured against the human sentence labels. See section 3.4 for how the prompt was developed.
 
 ### 3.1b Independent review-level judge
 
@@ -91,9 +97,12 @@ A BERT review-level judge (Lectures 6-7, 9) is a possible upgrade if the TF-IDF 
 
 ### 3.3 Rewriter (stage 2)
 
-A decoder LM. Inputs: the flagged sentence, the full review (for context), the short plot summary, and (retrieval condition only) the retrieved passages.
+A decoder LM, the same model as the detector. Only flagged sentences change; every other sentence stays byte-identical. Two paths:
 
-Output rule: rewrite only the flagged sentence. Keep every other sentence byte-identical. Instruct the model to keep the opinion word(s) and remove the event.
+- **Cut and fill (main path).** If the detector's quote is an exact substring covering less than 90% of the sentence, the code cuts it out and puts `[...]` in its place. The model sees only the gapped sentence and answers with a short vague filler ("the ending", "what happens") or `[NONE]`; the code splices it in. The model never sees the spoiler, so it cannot copy it back in, and every word outside the gap is kept exactly, so opinions and tone survive by construction.
+- **Whole-sentence rewrite (fallback).** Otherwise the model gets the sentence, the premise (except in review-only), and the detector's `reveals` note, and is told to remove the event completely while copying everything else word for word.
+
+The rewriter does not see the rest of the review: with it, the model copied spoilers from other sentences into the one it was editing. It never sees synopsis passages either.
 
 Decoding: greedy and nucleus sampling (top-p = 0.9) are both in Lecture 10. Use greedy as the main setting because it is deterministic and easier to compare. Run nucleus as an ablation. Greedy is prone to repetition, so check for that in the error analysis.
 
@@ -109,14 +118,39 @@ Running open-weights models locally (rather than through a commercial API) also 
 
 **Compute plan:** NRP for 7-8B inference, LoRA fine-tuning, and BERT fine-tuning. DataHub as backup or for smaller jobs (TF-IDF baseline, BERTScore, sentiment scoring). Data preprocessing and annotation run on laptops.
 
+### 3.4 Prompt development
+
+Prompts were tuned only on development data, never on the test sets (`annotation`, `auto`):
+- `dev`: 200 validation-split reviews (100 IMDb spoiler, 100 not; `scripts/build_eval_sets.py`). No sentence labels, so the detection proxy is the gap between flag rates on IMDb-spoiler and clean reviews, and the review-level AUC of the share of sentences flagged.
+- `guideline`: 20 guideline-split reviews, read by hand. For quick comparison, Claude labelled their 242 sentences (14 spoilers); these provisional labels are a development tool only, are not the group's annotation, and are not reported as results.
+
+Each version ran on Nautilus (`k8s/dev-pod.yaml`). Detection, dev set, v0 → v6:
+
+| Mode | Flag rate, spoiler reviews | Flag rate, clean reviews | Clean reviews with any flag | Review AUC | Guideline F1 (provisional) |
+|---|---|---|---|---|---|
+| none | 0.235 → 0.139 | 0.139 → 0.067 | 0.41 → 0.36 | 0.662 → 0.655 | 0.13 → 0.33 |
+| summary | 0.173 → 0.114 | 0.115 → 0.053 | 0.40 → 0.27 | 0.621 → 0.654 | 0.21 → 0.45 |
+| retrieval | 0.329 → 0.151 | 0.224 → 0.069 | 0.67 → 0.35 | 0.652 → 0.679 | 0.19 → 0.34 |
+
+What changed and why, each from failures seen on the guideline set:
+- **v1.** Explicit lists of what is and is not a spoiler (premise, opinions, vague "the ending was good", rhetorical questions, the reviewer's life, real-world history), "judge each sentence on its own", and a second few-shot demo whose answer is `[]`. The v0 demo always had spoilers and the model flagged runs of neighbouring sentences.
+- **v2.** Each flag must state the event it reveals. Opinions have no event to state, so they stopped being flagged: the largest single gain.
+- **v3.** Each flag must also quote the sentence, and unquotable flags are dropped. Retrieval mode had been flagging sentences by describing what the synopsis excerpt revealed ("At best, watch it on your television" → "Needy kills Jennifer").
+- **v4.** Off-by-one flags move to the sentence the quote comes from; the prompt says spoilers hide in long sentences and at the end of reviews (v3 had become too cautious).
+- **v5-v7 (rewriter).** v0 paraphrased whole sentences and softened opinions ("monstrous tripe" → "despite my reservations"). A "change as few words as possible" prompt kept the tone but left the spoiler readable ("he dies at the end" → "he meets a tragic end"), and with the full review in context it copied other sentences' spoilers in. Cutting out the quoted span removed spoilers reliably, but when the model rewrote the gapped sentence it dropped words and invented events (v6). v7 has the model return only the filler and splices it in code.
+
+Rewriting, dev set, summary condition: v0 kept 94.7% of words and edited 40% of clean reviews; v6 keeps 97.1% and edits 25%. The judge's probability drop is smaller (0.025 → 0.011) because fewer sentences are flagged: deletion of v6's flags drops it by only 0.053, versus 0.074 for v0's. The judge is a bag of words whose top features (`killed`, `died`, `ending`) also fire on premise text, so it cannot tell a targeted edit from a blanket one; the human labels decide which is better.
+
 ## 4. Conditions
 
 | Condition | Detection input | Rewrite input |
 |---|---|---|
 | Sentence deletion | review | none (delete flagged) |
-| Review-only rewrite | review | flagged sentence + review |
-| Summary-only rewrite | review + summary | flagged sentence + review + summary |
-| Retrieval-assisted rewrite | review + summary + retrieved passages | flagged sentence + review + summary |
+| Review-only rewrite | review | flagged sentence |
+| Summary-only rewrite | review + summary | flagged sentence + summary |
+| Retrieval-assisted rewrite | review + summary + retrieved passages | flagged sentence + summary |
+
+(Cut-and-fill rewrites see only the gapped sentence in every condition; the context column applies to the whole-sentence fallback.)
 
 Deletion and review-only rewriting share one detection run, so they start from the same flags and differ only in what happens to a flagged sentence. The rewriter never sees synopsis passages, even in the retrieval condition: passages help recognise spoilers, but giving them to the generator invites it to copy plot details back in. Implemented in `src/spoilers/pipeline.py`; retrieval takes the top-1 passage per sentence and keeps at most 8 per review.
 

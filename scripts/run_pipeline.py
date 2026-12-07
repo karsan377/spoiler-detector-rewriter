@@ -34,6 +34,7 @@ def main() -> None:
     ap.add_argument("--top-k", type=int, default=1)
     ap.add_argument("--max-passages", type=int, default=8)
     ap.add_argument("--limit", type=int, default=None, help="only the first N reviews (smoke tests)")
+    ap.add_argument("--detect-only", action="store_true", help="run detection for the conditions' modes, skip rewriting")
     args = ap.parse_args()
 
     reviews = list(iter_jsonl(args.input))[: args.limit]
@@ -47,7 +48,7 @@ def main() -> None:
     )
     model = load_chat_model(args.backend, args.model, args.batch_size, args.device)
     t0 = time.time()
-    run_all(model, reviews, movies, args.out, args.conditions, cfg)
+    run_all(model, reviews, movies, args.out, args.conditions, cfg, detect_only=args.detect_only)
     print(f"done in {time.time() - t0:.0f}s -> {args.out}")
 
 

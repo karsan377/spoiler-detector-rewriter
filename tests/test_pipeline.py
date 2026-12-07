@@ -52,3 +52,44 @@ def test_run_all_mock(tmp_path):
     # Resume: a second run appends nothing.
     run_all(MockChat(), reviews, movies, tmp_path, ["deletion"], PipelineConfig())
     assert len(open(tmp_path / "output_deletion.jsonl").readlines()) == 2
+
+
+def test_parse_detection_evidence_format():
+    text = '[{"n": 2, "reveals": "x dies"}, {"n": 9, "reveals": "out of range"}, {"n": 1, "rev'
+    assert parse_detection(text, 5) == [0, 1]
+    assert parse_detection("[]", 5) == []
+
+
+def test_parse_detection_drops_ungrounded_quotes():
+    sentences = ["Great score.", "Then Bob dies in the fire.", "Watch it on TV."]
+    text = ('[{"n": 2, "quote": "Bob dies in the fire", "reveals": "Bob dies"}, '
+            '{"n": 3, "quote": "Needy kills Jennifer", "reveals": "Needy kills Jennifer"}]')
+    assert parse_detection(text, 3, sentences) == [1]
+    shifted = '[{"n": 1, "quote": "Bob dies in the fire", "reveals": "Bob dies"}]'
+    assert parse_detection(shifted, 3, sentences) == [1]
+    assert parse_detection(text, 3) == [1, 2]
+
+
+def test_spoiler_notes_reach_rewriter():
+    from spoilers.prompts import parse_spoiler_notes
+
+    text = '[{"n": 2, "quote": "Bob dies", "reveals": "Bob dies in the fire"}]'
+    assert parse_spoiler_notes(text) == {1: "Bob dies in the fire"}
+    msgs = rewrite_messages("Then Bob dies.", ["Great.", "Then Bob dies."], "summary", "Premise.", "Bob dies in the fire")
+    assert "Spoiler to remove: Bob dies in the fire" in msgs[-1]["content"]
+
+
+def test_mask_quote_and_splice():
+    from spoilers.prompts import infill_messages, mask_quote, parse_infill, splice_infill
+
+    s = "Great acting, and (spoiler) Bob dies in the fire lol."
+    masked = mask_quote(s, "bob dies in the fire")
+    assert masked == "Great acting, and (spoiler) [...] lol."
+    assert mask_quote(s, "not in it") is None
+    assert mask_quote("Bob dies.", "Bob dies") is None  # whole sentence: fall back to rewriting
+    assert "Bob dies" not in infill_messages(masked)[-1]["content"]
+    assert splice_infill(masked, parse_infill("the ending is wild")) == "Great acting, and (spoiler) the ending is wild lol."
+    assert splice_infill("The twist where [...] is dumb.", parse_infill("[NONE]")) == "The twist where is dumb."
+    assert splice_infill("I cried when [...], honestly.", "") == "I cried when, honestly."
+    assert splice_infill("[...].", "") is None
+    assert parse_infill("Great acting, and the ending is wild and so on and on lol.") == ""

@@ -21,7 +21,17 @@ from pathlib import Path
 
 from spoilers.data import iter_jsonl
 from spoilers.llm import ChatModel
-from spoilers.prompts import detect_messages, parse_detection, parse_rewrite, rewrite_messages
+from spoilers.prompts import (
+    detect_messages,
+    infill_messages,
+    mask_quote,
+    parse_detection,
+    parse_flag_details,
+    parse_infill,
+    parse_rewrite,
+    rewrite_messages,
+    splice_infill,
+)
 from spoilers.retrieval import PassageIndex
 
 CONDITIONS = ("deletion", "review_only", "summary", "retrieval")
@@ -33,9 +43,9 @@ REWRITE_MODE = {"review_only": "none", "summary": "summary", "retrieval": "summa
 class PipelineConfig:
     top_k: int = 1  # passages retrieved per review sentence
     max_passages: int = 8  # cap on the union of retrieved passages per review
-    # Room for a list naming every sentence of a 25-sentence review ("[1, 2, ..., 25]"
-    # is ~75 tokens). 48 truncated long lists and they failed to parse.
-    detect_max_new_tokens: int = 128
+    # Each flag carries a short "reveals" note (~20 tokens), so leave room for ~12 flags.
+    # Truncated answers still parse: every complete "n" field is kept.
+    detect_max_new_tokens: int = 256
     rewrite_max_new_tokens: int = 96
     chunk_size: int = 64
 
@@ -87,12 +97,14 @@ def run_detection(
         raw = model.generate(convs, cfg.detect_max_new_tokens)
         rows = []
         for r, text, passages in zip(chunk, raw, contexts):
-            flags = parse_detection(text, len(r["sentences"]))
+            flags = parse_detection(text, len(r["sentences"]), r["sentences"])
+            details = parse_flag_details(text, r["sentences"])
             rows.append(
                 {
                     "review_id": r["review_id"],
                     "mode": mode,
                     "flags": flags or [],
+                    "details": {str(i): details[i] for i in flags or [] if i in details},
                     "parse_failed": flags is None,
                     "raw": text,
                     "passages": passages,
@@ -116,15 +128,26 @@ def run_condition(
     print(f"{condition}: {len(todo)} reviews to do")
     for start in range(0, len(todo), cfg.chunk_size):
         chunk = todo[start : start + cfg.chunk_size]
-        jobs = []  # (review position in chunk, sentence index, conversation)
+        # (review position in chunk, sentence index, conversation, masked sentence or None).
+        # When the detector's quote can be cut out of the sentence, the model only fills the
+        # gap and never sees the spoiler; otherwise it rewrites the whole sentence.
+        jobs = []
         for pos, r in enumerate(chunk):
             if condition == "deletion":
                 continue
             summary = movies[r["movie_id"]]["summary"]
-            for i in detections[r["review_id"]]["flags"]:
-                jobs.append((pos, i, rewrite_messages(r["sentences"][i], r["sentences"], REWRITE_MODE[condition], summary)))
-        raw = model.generate([c for _, _, c in jobs], cfg.rewrite_max_new_tokens) if jobs else []
-        rewrites: dict[tuple[int, int], str] = {(pos, i): text for (pos, i, _), text in zip(jobs, raw)}
+            det = detections[r["review_id"]]
+            details = det.get("details", {})
+            for i in det["flags"]:
+                d = details.get(str(i), {})
+                masked = mask_quote(r["sentences"][i], d.get("quote"))
+                if masked is not None:
+                    conv = infill_messages(masked)
+                else:
+                    conv = rewrite_messages(r["sentences"][i], r["sentences"], REWRITE_MODE[condition], summary, d.get("reveals"))
+                jobs.append((pos, i, conv, masked))
+        raw = model.generate([c for _, _, c, _ in jobs], cfg.rewrite_max_new_tokens) if jobs else []
+        rewrites = {(pos, i): (text, masked) for (pos, i, _, masked), text in zip(jobs, raw)}
 
         rows = []
         for pos, r in enumerate(chunk):
@@ -137,9 +160,13 @@ def run_condition(
                 if condition == "deletion":
                     edits.append({"index": i, "original": s, "rewrite": None, "raw": None})
                     continue
-                text = rewrites[(pos, i)]
-                new = parse_rewrite(text)
-                edits.append({"index": i, "original": s, "rewrite": new, "raw": text})
+                text, masked = rewrites[(pos, i)]
+                if masked is not None:
+                    new = splice_infill(masked, parse_infill(text))
+                else:
+                    new = parse_rewrite(text)
+                edits.append({"index": i, "original": s, "rewrite": new, "raw": text,
+                              "method": "infill" if masked is not None else "rewrite", "masked": masked})
                 if new is not None:
                     new_sentences.append(new)
             rows.append(
@@ -166,11 +193,14 @@ def run_all(
     out_dir: Path,
     conditions: list[str],
     cfg: PipelineConfig,
+    detect_only: bool = False,
 ) -> None:
     modes = sorted({DETECTION_MODE[c] for c in conditions})
     index = PassageIndex(movies) if "retrieval" in modes else None
     for mode in modes:
         run_detection(model, reviews, movies, mode, out_dir / f"detect_{mode}.jsonl", cfg, index)
+    if detect_only:
+        return
     for condition in conditions:
         run_condition(
             model,

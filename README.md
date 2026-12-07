@@ -58,7 +58,7 @@ python scripts/run_pipeline.py --input data/eval_sets/guideline.jsonl --backend 
     --model Qwen/Qwen2.5-1.5B-Instruct --batch-size 4 --limit 5 --out outputs/runs/dev
 ```
 
-`--device` defaults to `auto` (CUDA, then Apple MPS, then CPU). Use the `guideline` set for prompt work, never `annotation` or `auto`: those are the test sets.
+`--device` defaults to `auto` (CUDA, then Apple MPS, then CPU). Use the `dev` (200 validation-split reviews, for metrics) and `guideline` (20 reviews, for reading outputs) sets for prompt work, never `annotation` or `auto`: those are the test sets. `--detect-only` skips rewriting, so a detection change can be checked on all of `dev` in about 4 minutes on Nautilus.
 
 ## Running on Nautilus
 
@@ -84,6 +84,8 @@ python scripts/evaluate.py --run outputs/runs/qwen7b/auto
 ```
 
 The pipeline job is resumable: delete the job and apply it again, and finished reviews are skipped.
+
+For prompt iteration, `k8s/dev-pod.yaml` starts an interactive GPU pod you copy code into, so you can rerun without pushing; the commands are at the top of the file. Delete it as soon as a batch of runs finishes: it holds a GPU the whole time it exists.
 
 ## Annotation
 

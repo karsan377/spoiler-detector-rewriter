@@ -10,6 +10,7 @@ Outputs (all under data/, which is gitignored because it holds review text):
                                      over-editing on hard cases (plot talk that is not a spoiler).
     data/eval_sets/auto.jsonl        500 other test reviews (250/250) for automatic metrics.
     data/eval_sets/guideline.jsonl   20 guideline-split reviews for prompt and guideline work.
+    data/eval_sets/dev.jsonl         200 validation-split reviews (100/100) for prompt tuning metrics.
     data/annotation/sheet_<name>.csv one blank labelling sheet per annotator, one row per sentence.
 """
 
@@ -36,6 +37,7 @@ def main() -> None:
     ap.add_argument("--annotation-spoiler", type=int, default=50)
     ap.add_argument("--annotation-clean", type=int, default=10)
     ap.add_argument("--auto-per-class", type=int, default=250)
+    ap.add_argument("--dev-per-class", type=int, default=100)
     ap.add_argument("--annotators", nargs="*", default=[])
     args = ap.parse_args()
     rng = random.Random(args.seed)
@@ -75,8 +77,16 @@ def main() -> None:
 
     guideline = rng.sample([r for r in load_reviews(args.processed, "guideline") if length_ok(r, 4, 20)], 20)
 
+    # Dev set for prompt tuning: validation-split movies, disjoint from every test movie.
+    # Sampled last so adding it left the three sets above unchanged.
+    val = [r for r in load_reviews(args.processed, "val") if length_ok(r, 4, 25)]
+    dev = []
+    for label in (True, False):
+        dev += rng.sample([r for r in val if r["is_spoiler"] == label], args.dev_per_class)
+    dev.sort(key=lambda r: (r["movie_id"], r["review_id"]))
+
     sets_dir = args.out / "eval_sets"
-    for name, rows in (("annotation", annotation), ("auto", auto), ("guideline", guideline)):
+    for name, rows in (("annotation", annotation), ("auto", auto), ("guideline", guideline), ("dev", dev)):
         n = write_jsonl(sets_dir / f"{name}.jsonl", rows)
         print(f"{name}: {n} reviews, {sum(r['is_spoiler'] for r in rows)} flagged, "
               f"{sum(len(r['sentences']) for r in rows)} sentences")

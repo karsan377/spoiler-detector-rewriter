@@ -22,6 +22,7 @@ import pickle
 from pathlib import Path
 
 import numpy as np
+from sklearn.metrics import roc_auc_score
 
 from spoilers.data import iter_jsonl
 from spoilers.pipeline import CONDITIONS, DETECTION_MODE
@@ -60,7 +61,8 @@ def main() -> None:
         after = judge_probs([" ".join(r["output_sentences"]) or " " for r in rows])
         thr = judge["threshold"]
         flagged = np.array([r["is_spoiler"] for r in rows])
-        edited = np.array([bool(r["edits"]) for r in rows])
+        # A flagged sentence the rewriter returned unchanged is not an edit.
+        edited = np.array([any(e["rewrite"] != e["original"] for e in r["edits"]) for r in rows])
         words = lambda ss: sum(len(s.split()) for s in ss)
         detections = list(iter_jsonl(args.run / f"detect_{DETECTION_MODE[condition]}.jsonl"))
         report[condition] = {
@@ -75,10 +77,41 @@ def main() -> None:
             "detection_parse_failures": sum(d["parse_failed"] for d in detections),
         }
 
+    # Detection, by context mode: how selective is the detector? Without sentence labels the
+    # best proxy is the gap between IMDb-flagged and unflagged reviews.
+    # Labels and lengths come from the run's input set, so detect-only runs work too.
+    input_path = Path(json.loads((args.run / "run_config.json").read_text())["input"])
+    reviews = {r["review_id"]: r for r in iter_jsonl(input_path)}
+    labels = {k: r["is_spoiler"] for k, r in reviews.items()}
+    n_sent = {k: len(r["sentences"]) for k, r in reviews.items()}
+    detection = {}
+    for mode in ("none", "summary", "retrieval"):
+        path = args.run / f"detect_{mode}.jsonl"
+        if not path.exists():
+            continue
+        dets = [d for d in iter_jsonl(path) if d["review_id"] in labels]
+        frac = np.array([len(d["flags"]) / n_sent[d["review_id"]] for d in dets])
+        y = np.array([labels[d["review_id"]] for d in dets])
+        detection[mode] = {
+            "sentence_flag_rate_spoiler": float(frac[y].mean()),
+            "sentence_flag_rate_clean": float(frac[~y].mean()),
+            "review_any_flag_spoiler": float((frac[y] > 0).mean()),
+            "review_any_flag_clean": float((frac[~y] > 0).mean()),
+            "review_auc": float(roc_auc_score(y, frac)) if 0 < y.sum() < len(y) else float("nan"),
+        }
+    report["detection"] = detection
+
     (args.run / "metrics_cpu.json").write_text(json.dumps(report, indent=2))
+    if detection:
+        print(f"{'detect mode':<12}{'flag% spoiler':>15}{'flag% clean':>13}{'any spoiler':>13}{'any clean':>11}{'AUC':>7}")
+        for mode, d in detection.items():
+            print(f"{mode:<12}{d['sentence_flag_rate_spoiler']:>15.3f}{d['sentence_flag_rate_clean']:>13.3f}"
+                  f"{d['review_any_flag_spoiler']:>13.3f}{d['review_any_flag_clean']:>11.3f}{d['review_auc']:>7.3f}")
     cols = ["judge_flag_rate_after", "judge_prob_drop", "edit_rate_flagged", "edit_rate_clean", "words_kept"]
     print(f"{'condition':<12}" + "".join(f"{c:>26}" for c in cols))
     for condition, m in report.items():
+        if condition == "detection":
+            continue
         cells = "".join(f"{m[c][0]:>9.3f} [{m[c][1]:.3f},{m[c][2]:.3f}]" for c in cols)
         print(f"{condition:<12}{cells}")
 

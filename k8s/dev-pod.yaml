@@ -1,0 +1,75 @@
+# Interactive GPU pod for prompt tuning: copy edited code in, run the pipeline on the dev
+# and guideline sets, copy results out. No push needed between iterations.
+# Nautilus caps standalone pods at 6 hours; this one stops itself then. But the GPU is
+# reserved the whole time, even while you read outputs, and Nautilus frowns on idle GPUs:
+# delete the pod as soon as a batch of runs finishes and re-create it for the next batch
+# (setup takes ~5 minutes). The claim is ReadWriteOnce, so don't run a job at the same time.
+# Start long runs with nohup (kubectl exec connections drop), and never `pip install -e`
+# a second copy of the repo in the pod: it silently repoints `import spoilers` to that copy.
+#   kubectl apply -f k8s/dev-pod.yaml
+#   kubectl wait --for=condition=Ready pod/ksankaran-spoilers-dev --timeout=30m
+#   tar czf - src scripts pyproject.toml | kubectl exec -i ksankaran-spoilers-dev -- tar xzf - -C /work/repo
+#   kubectl exec ksankaran-spoilers-dev -- bash -c "cd /work/repo && python scripts/run_pipeline.py \
+#       --input data/eval_sets/dev.jsonl --out /work/pvc/runs/dev/v1"
+#   kubectl cp ksankaran-spoilers-dev:/work/pvc/runs/dev outputs/runs/dev
+#   kubectl delete pod ksankaran-spoilers-dev
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ksankaran-spoilers-dev
+spec:
+  activeDeadlineSeconds: 21600
+  restartPolicy: Never
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          # Same GPU list as the jobs: 24 GB+, Ampere or newer, not the scarce high-end cards.
+          - key: nvidia.com/gpu.product
+            operator: In
+            values:
+            - NVIDIA-A10
+            - NVIDIA-GeForce-RTX-3090
+            - NVIDIA-GeForce-RTX-4090
+            - NVIDIA-L4
+            - NVIDIA-RTX-A5000
+          - key: kubernetes.io/hostname
+            operator: NotIn
+            values:
+            - ry-gpu-08.sdsc.optiputer.net
+  containers:
+  - name: dev
+    image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+    envFrom:
+    - secretRef:
+        name: ksankaran-hf
+    env:
+    - name: HF_HOME
+      value: /work/pvc/hf
+    - name: PYTHONUNBUFFERED
+      value: "1"
+    command: [bash, -c]
+    args:
+    - |
+      set -e
+      apt-get update -qq && apt-get install -y -qq git > /dev/null
+      git clone --depth 1 https://github.com/karsan377/spoiler-detector-rewriter.git /work/repo
+      cd /work/repo
+      bash scripts/cluster_setup.sh
+      touch /work/ready
+      sleep 21000
+    readinessProbe:
+      exec:
+        command: [test, -f, /work/ready]
+      periodSeconds: 15
+    resources:
+      requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+      limits:   {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+    volumeMounts:
+    - name: pvc
+      mountPath: /work/pvc
+  volumes:
+  - name: pvc
+    persistentVolumeClaim:
+      claimName: ksankaran-spoilers
