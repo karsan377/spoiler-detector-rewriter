@@ -57,6 +57,8 @@ Non-spoiler reviews retell the premise and name characters, so they overlap the 
 
 **Human annotation:** each group member labels independently; disagreements are resolved by discussion. Record the guideline version. Report agreement (for example, Cohen's kappa over the sentence labels for each pair of annotators).
 
+**What was done instead:** the group did not collect human labels. Claude (Anthropic's LLM) labelled all 733 `annotation` sentences against the detector's spoiler definition, with each movie's premise as context (65 spoilers; `data/annotation/labels_claude.csv`). These are LLM labels and must be reported as such. Only 25 of the 50 IMDb-tagged spoiler reviews contain a spoiler sentence by these labels, so IMDb's user tags are a noisy label.
+
 ## 3. Components
 
 ### 3.1 Sentence-level spoiler detector (stage 1)
@@ -67,7 +69,7 @@ Because there are no usable sentence labels for training (section 2), stage 1 is
 [{"n": 4, "quote": "he dies at the end", "reveals": "the main character dies"}]
 ```
 
-The quote is checked in code: a flag whose quote is not in any review sentence is dropped (the model was describing the synopsis, not the review), and a flag whose quote is in a different sentence moves there (the model numbered off by one). Detection quality is measured against the human sentence labels. See section 3.4 for how the prompt was developed.
+The quote is checked in code: a flag whose quote is not in any review sentence is dropped (the model was describing the synopsis, not the review), and a flag whose quote is in a different sentence moves there (the model numbered off by one). Detection quality is measured against the sentence labels on the `annotation` set, which were written by Claude, an LLM (section 2). See section 3.4 for how the prompt was developed.
 
 ### 3.1b Independent review-level judge
 
@@ -141,7 +143,7 @@ What changed and why, each from failures seen on the guideline set:
 
 The rewriter faces a three-way trade-off, and each version so far sits at a different corner: letting the model write freely gives fluent sentences that keep or invent plot (v0, v5, v6); fixed edits in code keep the reviewer's words and remove the plot but break grammar (v7 with fixed fillers). The paper should present this trade-off, not hide it. A possible next step is to let the model repair grammar but accept the repair only if every word outside the gap is kept and the detector does not flag the result again.
 
-Rewriting, dev set, summary condition: v0 kept 94.7% of words and edited 40% of clean reviews; v6 keeps 97.1% and edits 25%. The judge's probability drop is smaller (0.025 → 0.011) because fewer sentences are flagged: deletion of v6's flags drops it by only 0.053, versus 0.074 for v0's. The judge is a bag of words whose top features (`killed`, `died`, `ending`) also fire on premise text, so it cannot tell a targeted edit from a blanket one; the human labels decide which is better.
+Rewriting, dev set, summary condition: v0 kept 94.7% of words and edited 40% of clean reviews; v6 keeps 97.1% and edits 25%. The judge's probability drop is smaller (0.025 → 0.011) because fewer sentences are flagged: deletion of v6's flags drops it by only 0.053, versus 0.074 for v0's. The judge is a bag of words whose top features (`killed`, `died`, `ending`) also fire on premise text, so it cannot tell a targeted edit from a blanket one; the sentence labels and the quality metrics (`results/`) decide which is better.
 
 ## 4. Conditions
 
@@ -165,21 +167,21 @@ Ablation (only if time): greedy vs nucleus decoding, and k = 1 vs k = 3 retrieve
 Three axes, following the proposal. Each metric has a lecture anchor.
 
 ### 5.1 Spoiler removal
-- **Detection quality** on the human-labelled sentences: precision, recall, F1, and Matthews correlation (Lecture 9 lists MCC for classification). Report class-balanced numbers, since most sentences are not spoilers.
+- **Detection quality** on the labelled sentences (labels written by Claude, an LLM; `scripts/score_annotation.py`): precision, recall, F1, and Matthews correlation (Lecture 9 lists MCC for classification). Report class-balanced numbers, since most sentences are not spoilers.
 - **Residual spoilers:** run the independent judge (section 3.1b) on original and edited reviews. Report the fraction still flagged and the mean drop in spoiler probability (`scripts/evaluate.py`).
 - **Synopsis overlap:** for each rewritten sentence, the highest TF-IDF overlap with any synopsis passage. Lower is better.
 
 ### 5.2 Critique preservation
 - **Sentiment agreement:** score original and rewritten reviews with the same sentiment classifier; report the absolute difference and the sign agreement. Lecture 9 treats sentiment as a downstream classification task. Note that a sentiment model may not capture the nuance of a critique.
-- **Opinion retention (human):** annotators mark which opinion statements in the original survive in the rewrite. Report as a proportion.
+- **Opinion retention (human, not done):** annotators mark which opinion statements in the original survive in the rewrite. Replaced by sentiment agreement and BERTScore.
 - **Over-editing on spoiler-free reviews:** fraction of the 10 unflagged reviews that were edited at all. Target: zero or near zero.
 
 ### 5.3 Readability and meaning
 - **Perplexity** of the rewritten review under a fixed reference LM, compared with the original (Lectures 2-3: an LM is a distribution over strings, so perplexity is the natural readability proxy). Report the change, not the absolute value.
 - **Semantic similarity:** BERTScore between original and rewrite (Lecture 9 lists BERTScore for generation evaluation).
-- **Readability (human):** blind pairwise or 1-5 rating.
+- **Readability (human, not done):** blind pairwise or 1-5 rating. Replaced by GPT-2 perplexity of rewritten sentences.
 
-Blind human judgments: group members who do not know which system produced an output rate three things: spoilers present, opinion preserved, readable. Report each separately, and always show the original.
+Blind human judgments (planned, not done; the automatic metrics above stand in): group members who do not know which system produced an output rate three things: spoilers present, opinion preserved, readable. Report each separately, and always show the original.
 
 ### 5.4 Statistics
 With about 60 reviews, differences will be small. Report bootstrap 95% confidence intervals over reviews, and say which differences are not significant. Do not claim a winner on a difference inside the interval.
@@ -199,7 +201,7 @@ Add a small **control set** of 20 sentences that name synopsis characters withou
 
 | Risk | Mitigation |
 |---|---|
-| No sentence-level training labels (overlap labels failed, section 2) | Prompted LLM detector, measured against human sentence labels |
+| No sentence-level training labels (overlap labels failed, section 2) | Prompted LLM detector, measured against LLM-written sentence labels (human labels were not collected) |
 | The judge learns shortcuts | Warnings masked, reviewer overlap removed (section 3.1b); inspect top features after any change |
 | 60 reviews is small | Bootstrap CIs; avoid strong claims; label more if time |
 | Rewriter has no gold targets | Option (a) first; be explicit in the paper about what is and is not fine-tuned |

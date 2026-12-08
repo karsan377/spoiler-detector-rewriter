@@ -4,44 +4,57 @@ Remove spoilers from IMDb reviews by rewriting the spoiling sentences instead of
 
 ## Status (as of 7 Dec 2026)
 
-**How it works.** One model, Qwen2.5-7B-Instruct, runs in two stages. First it flags spoiler sentences. Then it rewrites them. We compare four conditions, which differ in how much plot information the model gets:
+The experiments are finished. Everything the paper needs is in [results/](results/README.md): tables, figures, examples, and a list of which numbers are final.
 
-| Condition | What happens to flagged sentences | Plot information given |
+**How it works.** One model, Qwen2.5-7B-Instruct, runs in two stages. First it flags spoiler sentences, quoting the words that give the event away. Then the code cuts out the quoted words and fills the gap from a fixed list of vague phrases ("the ending", "what happens") or nothing. We compare four conditions, which differ in how much plot information the model gets:
+
+| Condition | What happens to flagged sentences | Plot information given to the detector |
 |---|---|---|
 | deletion | deleted | none |
-| review-only | rewritten | none |
-| summary | rewritten | IMDb plot summary (the premise) |
-| retrieval | rewritten | summary, plus the synopsis passages that best match each review sentence |
+| review-only | spoiler cut out | none |
+| summary | spoiler cut out | IMDb plot summary (the premise) |
+| retrieval | spoiler cut out | summary, plus the synopsis passages that best match each review sentence (retrieval-augmented) |
 
-An independent classifier, the "judge", scores each whole review for spoilers before and after editing.
+**Evaluation sets**
+
+| Set | Reviews | Use |
+|---|---|---|
+| `annotation` | 60 (733 sentences) | test set with sentence-level labels |
+| `auto` | 500 | test set for automatic metrics |
+| `dev` | 200 | prompt tuning |
+| `guideline` | 20 | prompt tuning |
+
+**Sentence labels are LLM labels.** The group did not do the human annotation. Instead, Claude (Anthropic's LLM) labelled all 733 `annotation` sentences, using the detector's spoiler definition and each movie's premise as context: 65 sentences are spoilers. The labels are in `data/annotation/labels_claude.csv`, and a copy without the review text is in `results/labels_claude.csv`. The paper must call them LLM labels, not human annotation, and note that sharing the definition with the detector may favour it. `scripts/score_annotation.py` scores the detector against them. If anyone completes a human sheet, it switches automatically to the human majority vote and also reports agreement.
 
 **Done**
-- **Data.** 573,913 IMDb reviews, of which 538,828 belong to the 1,339 movies with a usable plot summary and synopsis. The data is cleaned, split by movie, and sampled into evaluation sets. See [DESIGN.md](DESIGN.md) section 2.
-- **Evaluation sets.**
+- **Data:** 573,913 IMDb reviews, of which 538,828 belong to the 1,339 movies with a usable plot summary and synopsis. The data is split by movie and sampled into the sets above ([DESIGN.md](DESIGN.md) section 2).
+- **Finding: word overlap with the synopsis doesn't detect spoilers.** It scores an AUC of 0.52, so we dropped it as a source of labels.
+- **Judge:** TF-IDF plus logistic regression, with a test AUC of 0.72. It was cleaned of two shortcuts: spoiler-warning lines and reviewer identity.
+- **Prompt tuning:** v0 to v7, on `dev` and `guideline` only ([DESIGN.md](DESIGN.md) section 3.4).
+- **Two full test-set runs:** the original prompts (`outputs/runs/qwen7b`) and the final prompts (`outputs/runs/final`).
+- **Detection against the sentence labels, v0 → final:**
+  - F1 rose in every context: none 0.31 → 0.35, summary 0.35 → 0.39, retrieval 0.34 → 0.39.
+  - Precision rose and recall fell: tuning traded missed spoilers for fewer false flags.
+  - Plot context helps. Retrieval misses the fewest spoilers.
+- **Over-editing fell:** the share of IMDb non-spoiler reviews edited went 57% → 44% (none), 50% → 40% (summary) and 81% → 46% (retrieval).
+- **Quality metrics** (`scripts/quality_metrics.py`):
+  - The final rewriter keeps meaning better (BERTScore 0.88-0.90, up from 0.80-0.84).
+  - Sentiment is barely touched.
+  - Rewritten sentences are about 30% less fluent (GPT-2 perplexity). This is the grammar cost of cutting out the spoiler.
+- **Error analysis** ([results/error_analysis.md](results/error_analysis.md)):
+  - False flags are mostly premise retold.
+  - Missed spoilers are mostly hidden inside opinions, or assume a twist without stating it.
+- **Retrieval check:** the top synopsis passage contains the spoiled event for only 38% (TF-IDF) and 31% (dense retrieval) of labelled spoiler sentences.
+- **Trade-off:** no rewriter we tried managed all three of removing the spoiler, keeping the reviewer's words, and staying grammatical. This is a main result for the paper.
+- **Review checker:** `scripts/check_review.py` runs the system on any review you paste in (see "Checking a review" below).
 
-  | Set | Reviews | Use |
-  |---|---|---|
-  | `annotation` | 60 | test set for human sentence labels; blank labelling sheets are in `data/annotation/` |
-  | `auto` | 500 | test set for automatic metrics |
-  | `dev` | 200 | prompt tuning |
-  | `guideline` | 20 | prompt tuning and writing the labelling guideline |
-
-- **Finding: word overlap with the synopsis doesn't detect spoilers.** We tested TF-IDF overlap between each review sentence and the synopsis. Its AUC is about 0.52, so we dropped it as a source of labels. This is worth a paragraph in the paper.
-- **Judge.** TF-IDF plus logistic regression, AUC 0.72 on the test set. It was cleaned of two shortcuts: reviewers' own "spoiler warning" lines, and reviewer identity.
-- **First full run.** All four conditions ran on both test sets, using the original prompts (about 95 minutes on one GPU). Results are in DESIGN.md. The prompts flagged far too many sentences and toned down reviewers' opinions, which led to the tuning below.
-- **Prompt tuning** on the `dev` and `guideline` sets only, never the test sets. Clean reviews (not marked as spoilers on IMDb) now get far fewer flags. In the retrieval condition, the share of clean sentences flagged fell from 22% to 7%. See [DESIGN.md](DESIGN.md) section 3.4 for each version and the reason for each change.
-
-**In progress: the rewriter**
-- **v7 (latest).** The code cuts out the exact words the detector quoted as the spoiler, and fills the gap with a fixed vague phrase ("the ending", "what happens") or nothing. The spoiler is reliably gone, and every other word stays exactly as the reviewer wrote it.
-- **Problem:** some sentences come out as ungrammatical fragments, for example "This movie shines in how much.". When we let the model write the filler itself, it invented events, some of them new spoilers: "He'll get mauled by a grizzly bear" became "He'll die".
-- **Trade-off:** across all the versions we tried, the rewriter could keep any two of these three but never all three: removing the spoiler, keeping the reviewer's words, and keeping the sentence grammatical. This trade-off is a result for the paper.
+**In progress**
+- **Retriever ablation:** TF-IDF against dense (bge-small) retrieval, with 1 or 3 passages per sentence. It runs detection only on `annotation` (`--retriever`, `--top-k`), and the results go into `results/annotation.md`.
 
 **Next**
-1. **Human annotation (the most important step).** Agree on a labelling guideline using the `guideline` set, then each person labels the 60 `annotation` reviews in their sheet. These labels are our only real measure of whether detection works, and they give us annotator agreement.
-2. **Re-run the test sets** with the final prompts as one Nautilus job, about 95 minutes.
-3. **Quality metrics on GPU:** sentiment kept, BERTScore, perplexity.
-4. **Optional:** a fine-tuned rewriter for comparison, and a BERT judge.
-5. **Paper:** 8 pages, ACL format.
+1. **The paper:** 8 pages, ACL format. Draft in the Google Doc, then move to Overleaf.
+2. **Optional:** each of two people labels the same 5 reviews, to measure human-human and human-Claude agreement. This would make the LLM labels much easier to defend.
+3. **Optional:** a fine-tuned rewriter, or letting the model repair grammar under code checks.
 
 ## Layout
 
@@ -49,10 +62,12 @@ An independent classifier, the "judge", scores each whole review for spoilers be
 |---|---|
 | `src/spoilers/text.py` | cleaning, sentence splitting, synopsis passages, spoiler-warning masking |
 | `src/spoilers/data.py` | movie-level splits, review sampling |
-| `src/spoilers/retrieval.py` | TF-IDF passage retrieval |
+| `src/spoilers/retrieval.py` | TF-IDF and dense (bi-encoder) passage retrieval |
 | `src/spoilers/prompts.py` | detection and rewrite prompts, output parsing |
 | `src/spoilers/llm.py` | Hugging Face chat model backend, and a mock backend for laptops |
 | `src/spoilers/pipeline.py` | the four conditions: deletion, review-only, summary, retrieval |
+| `src/spoilers/checker.py` | the same pipeline on a single review (used by `scripts/check_review.py`) |
+| `results/` | report-ready tables, figures, examples and findings (generated) |
 | `scripts/` | entry points, in run order below |
 | `k8s/` | Nautilus (NRP) jobs |
 | `tests/` | `pytest` |
@@ -80,7 +95,7 @@ All splits and samples are seeded (42), so every machine builds identical sets.
 
 ## Who needs a GPU?
 
-Only the LLM step (`scripts/run_pipeline.py --backend hf`). Everything else (data prep, eval sets, annotation sheets, the judge, evaluation) runs on any laptop CPU in under a minute each.
+Only the LLM step (`scripts/run_pipeline.py --backend hf`) and `scripts/check_review.py` with the 7B model. Everything else (data prep, eval sets, the judge, evaluation, quality metrics, results) runs on a laptop.
 
 | Where | Model | Good for |
 |---|---|---|
@@ -121,10 +136,19 @@ kubectl wait --for=condition=Ready pod/ksankaran-spoilers-fetch
 kubectl cp ksankaran-spoilers-fetch:/work/pvc/runs outputs/runs
 kubectl delete pod ksankaran-spoilers-fetch
 
-python scripts/evaluate.py --run outputs/runs/qwen7b/auto
+python scripts/evaluate.py --run outputs/runs/final/auto
 ```
 
-The pipeline job is resumable: delete the job and apply it again, and finished reviews are skipped.
+After a run, rebuild everything in `results/` (laptop, no GPU):
+
+```bash
+python scripts/evaluate.py --run outputs/runs/final/auto          # and .../annotation
+python scripts/quality_metrics.py --run outputs/runs/final/auto   # sentiment, BERTScore, perplexity (a few minutes)
+python scripts/score_annotation.py                                # detection vs sentence labels
+python scripts/make_results.py                                    # tables, figures, examples
+```
+
+The pipeline job is resumable: delete the job and apply it again, and finished reviews are skipped. It writes to `runs/$RUN/`, set in the job file; use a new `RUN` name for a new prompt version, or the resume will skip every review.
 
 For prompt iteration, `k8s/dev-pod.yaml` starts an interactive GPU pod you copy code into, so you can rerun without pushing; the commands are at the top of the file. Delete it as soon as a batch of runs finishes: it holds a GPU the whole time it exists.
 
@@ -151,8 +175,12 @@ The judge step is optional: if the judge has been trained, the checker also prin
 
 ## Annotation
 
-Each annotator fills in `data/annotation/sheet_<name>.csv` (one row per sentence, `spoiler (1/0)` column). The sheets hide the review's `is_spoiler` label. Agree on the guideline using the `guideline` eval set before labelling.
+Sentence labels for the `annotation` set were written by Claude, an LLM (`data/annotation/labels_claude.csv`; see Status above). The blank human sheets, `data/annotation/sheet_<name>.csv` (one row per sentence, with a `spoiler (1/0)` column), are still there. They hide the review's IMDb `is_spoiler` label, so labelling is blind. A sheet counts once every row has a 0 or 1. `python scripts/score_annotation.py` then uses the human majority vote as the reference and reports Cohen's kappa between every pair of label sets, Claude included.
 
 ## AI use
 
-Per the course policy, all LLM use must be disclosed in the paper. Code in this repository was written with help from Claude (Anthropic) and has been reviewed and tested; see the tests in `tests/`.
+Per the course policy, all LLM use must be disclosed in the paper:
+- **Code:** written with help from Claude (Anthropic), reviewed and tested (`tests/`).
+- **Sentence labels:** the `annotation` set's reference labels were written by Claude.
+- **Error analysis:** the error categories and the retrieval-check judgments were assigned by Claude.
+- **Model under study:** Qwen2.5-7B-Instruct is the system being evaluated.
