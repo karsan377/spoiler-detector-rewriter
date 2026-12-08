@@ -85,6 +85,8 @@ class MockChat:
                 lines = text.split("Review sentences:\n", 1)[1].splitlines()
                 hits = [int(l.split(".", 1)[0]) for l in lines if self._PLOT.search(l)]
                 out.append(str(hits))
+            elif "Sentence with the spoiler cut out:" in text:
+                out.append("the ending")
             else:
                 sentence = text.rsplit("Sentence to rewrite:\n", 1)[1]
                 out.append(self._PLOT.sub("[...]", sentence))

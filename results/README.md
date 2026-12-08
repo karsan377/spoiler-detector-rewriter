@@ -18,7 +18,7 @@ Report-ready tables, figures and examples. Everything except this file is genera
 | Judge quality | test split | final |
 | Four conditions on the test sets | `auto` (500), `annotation` (60) | **v0 prompts**: the first run, before tuning; to be re-run with the final prompts |
 | Prompt tuning, detection and rewriting | `dev` (200 val-split reviews) | development results; they explain the design choices and are not the headline numbers |
-| Detection precision/recall/F1 | `annotation` | **missing**: needs the human sentence labels |
+| Detection precision/recall/F1 | `annotation` | against **Claude's (LLM) sentence labels** ([annotation.md](annotation.md), `python scripts/score_annotation.py`); switches to human majority vote automatically once any human sheet is complete |
 | Sentiment kept, BERTScore, perplexity | | **missing**: GPU metrics not run yet |
 
 ## Main findings
@@ -47,6 +47,7 @@ Report-ready tables, figures and examples. Everything except this file is genera
 ## Caveats to state in the report
 
 - Prompts were tuned only on `dev` and `guideline`, never on the test sets.
-- Without human labels, all detection numbers use the review-level IMDb label as a proxy. A spoiler review still has mostly non-spoiler sentences, so a perfect detector would not flag 100% of them.
+- Sentence labels on the `annotation` set were written by Claude (Anthropic's LLM), following the detector's spoiler definition (`SPOILER_DEFINITION` in `src/spoilers/prompts.py`), with each movie's premise as context. They are an LLM reference, not human annotation, and must be described that way. Sharing the definition with the detector may favour it. Claude found spoiler sentences in only 25 of the 50 reviews IMDb users tagged as spoilers: user tags are a noisy label.
+- The other detection numbers use the review-level IMDb label as a proxy. A spoiler review still has mostly non-spoiler sentences, so a perfect detector would not flag 100% of them.
 - One model throughout: Qwen2.5-7B-Instruct, greedy decoding, on Nautilus.
 - examples.md quotes short excerpts of IMDb reviews (IMDb Spoiler Dataset, Kaggle).

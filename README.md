@@ -128,6 +128,27 @@ The pipeline job is resumable: delete the job and apply it again, and finished r
 
 For prompt iteration, `k8s/dev-pod.yaml` starts an interactive GPU pod you copy code into, so you can rerun without pushing; the commands are at the top of the file. Delete it as soon as a batch of runs finishes: it holds a GPU the whole time it exists.
 
+## Checking a review
+
+`scripts/check_review.py` runs the final system on one review: it reports whether the review has spoilers, which sentences spoil and what they reveal, and prints a spoiler-free version. It uses the same prompts and parsing as the experiments (`src/spoilers/checker.py`).
+
+The movie is given by its IMDb id: the `tt...` part of its imdb.com URL. Its plot summary is the context the detector uses. The dataset covers 1,339 movies:
+- To find a movie's id, search the plot summaries for a word, for example a character's name: `python scripts/check_review.py --find "Jack Ryan"`. This needs no GPU.
+- For a movie outside the dataset, pass `--summary "<spoiler-free premise>"`, or use `--mode none` to give the detector the review alone.
+
+The 7B model needs a GPU with 24 GB, so run the checker in the dev pod. The pod shares the storage claim with the jobs, so start it only when no job is running:
+
+```bash
+kubectl apply -f k8s/dev-pod.yaml
+kubectl wait --for=condition=Ready pod/ksankaran-spoilers-dev --timeout=30m
+kubectl exec -it ksankaran-spoilers-dev -- bash -c "cd /work/repo && python scripts/train_tfidf_judge.py > /dev/null && \
+    python scripts/check_review.py --movie tt0105112"
+# paste a review, then an empty line; repeat; an empty review quits
+kubectl delete pod ksankaran-spoilers-dev     # straight after: the pod holds a GPU
+```
+
+The judge step is optional: if the judge has been trained, the checker also prints its spoiler probability before and after rewriting, as a rough second opinion. `--backend mock` tests the plumbing on a laptop without a model.
+
 ## Annotation
 
 Each annotator fills in `data/annotation/sheet_<name>.csv` (one row per sentence, `spoiler (1/0)` column). The sheets hide the review's `is_spoiler` label. Agree on the guideline using the `guideline` eval set before labelling.

@@ -97,3 +97,44 @@ def test_mask_quote_and_splice():
     assert splice_infill("[...].", "") is None
     assert splice_infill("It was great, and [...].", "") == "It was great."
     assert splice_infill("I saw no change, where [...], which we did.", "") == "I saw no change, which we did."
+
+
+class _ScriptedChat:
+    """Answers detection with fixed evidence, gap fills with "the ending", rewrites with [DELETE]."""
+
+    name = "scripted"
+
+    def __init__(self, detection: str):
+        self.detection = detection
+
+    def generate(self, conversations, max_new_tokens):
+        out = []
+        for conv in conversations:
+            text = conv[-1]["content"]
+            if "Review sentences:" in text:
+                out.append(self.detection)
+            elif "Sentence with the spoiler cut out:" in text:
+                out.append("the ending")
+            else:
+                out.append("[DELETE]")
+        return out
+
+
+def test_check_review():
+    from spoilers.checker import check_review
+
+    review = "Great cast and a tense first hour. I gasped when the butler poisons the twins. Totally worth it."
+    detection = json.dumps([
+        {"n": 2, "quote": "the butler poisons the twins", "reveals": "the butler is the killer"},
+        {"n": 3, "quote": "Totally worth it.", "reveals": "nothing"},  # whole sentence: cannot be cut
+    ])
+    r = check_review(_ScriptedChat(detection), review, "summary", {"summary": "A family gathers at a manor."})
+    assert r["has_spoilers"]
+    assert [s["sentence_number"] for s in r["spoilers"]] == [2, 3]
+    assert r["spoilers"][0]["rewrite"] == "I gasped when the ending."
+    assert r["spoilers"][1]["rewrite"] is None  # rewrite path answered [DELETE]
+    assert r["rewritten_review"] == "Great cast and a tense first hour. I gasped when the ending."
+    assert r["deleted_review"] == "Great cast and a tense first hour."
+
+    clean = check_review(_ScriptedChat("[]"), "Lovely film.", "none")
+    assert not clean["has_spoilers"] and clean["rewritten_review"] == "Lovely film."

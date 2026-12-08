@@ -1,0 +1,4 @@
+run,detection mode,used by conditions,sentences flagged,precision,recall,F1,MCC
+qwen7b,none,"deletion, review-only",159,0.220,0.538,0.312,0.243
+qwen7b,summary,summary,144,0.257,0.569,0.354,0.293
+qwen7b,retrieval,retrieval,249,0.213,0.815,0.338,0.313

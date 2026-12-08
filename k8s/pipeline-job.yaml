@@ -4,7 +4,9 @@
 #   kubectl delete job ksankaran-spoilers-pipeline --ignore-not-found
 #   kubectl apply -f k8s/pipeline-job.yaml
 #   kubectl logs -f job/ksankaran-spoilers-pipeline
-# Outputs: /work/pvc/runs/qwen7b/{annotation,auto} on the ksankaran-spoilers claim.
+# Outputs: /work/pvc/runs/$RUN/{annotation,auto} on the ksankaran-spoilers claim. Change RUN for a
+# new prompt version: reusing a folder resumes it, so finished reviews would be skipped.
+# qwen7b = first run (v0 prompts); final = tuned prompts (v7 + fixed fillers).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -45,6 +47,8 @@ spec:
         # Print progress lines immediately; Python buffers stdout when it is not a terminal.
         - name: PYTHONUNBUFFERED
           value: "1"
+        - name: RUN
+          value: final
         command: [bash, -c]
         args:
         - |
@@ -58,7 +62,7 @@ spec:
             python scripts/run_pipeline.py \
               --input data/eval_sets/$set.jsonl \
               --backend hf --model Qwen/Qwen2.5-7B-Instruct --batch-size 8 \
-              --out /work/pvc/runs/qwen7b/$set
+              --out /work/pvc/runs/$RUN/$set
           done
         resources:
           requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
