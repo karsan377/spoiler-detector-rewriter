@@ -32,7 +32,7 @@ from spoilers.prompts import (
     rewrite_messages,
     splice_infill,
 )
-from spoilers.retrieval import PassageIndex
+from spoilers.retrieval import PassageIndex, build_index
 
 CONDITIONS = ("deletion", "review_only", "summary", "retrieval")
 DETECTION_MODE = {"deletion": "none", "review_only": "none", "summary": "summary", "retrieval": "retrieval"}
@@ -43,6 +43,7 @@ REWRITE_MODE = {"review_only": "none", "summary": "summary", "retrieval": "summa
 class PipelineConfig:
     top_k: int = 1  # passages retrieved per review sentence
     max_passages: int = 8  # cap on the union of retrieved passages per review
+    retriever: str = "tfidf"  # "tfidf" or "dense" (bi-encoder); all main runs use tfidf
     # Each flag carries a short "reveals" note (~20 tokens), so leave room for ~12 flags.
     # Truncated answers still parse: every complete "n" field is kept.
     detect_max_new_tokens: int = 256
@@ -196,7 +197,7 @@ def run_all(
     detect_only: bool = False,
 ) -> None:
     modes = sorted({DETECTION_MODE[c] for c in conditions})
-    index = PassageIndex(movies) if "retrieval" in modes else None
+    index = build_index(cfg.retriever, movies) if "retrieval" in modes else None
     for mode in modes:
         run_detection(model, reviews, movies, mode, out_dir / f"detect_{mode}.jsonl", cfg, index)
     if detect_only:

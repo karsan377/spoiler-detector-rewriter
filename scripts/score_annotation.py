@@ -40,7 +40,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--annotation", type=Path, default=Path("data/annotation"))
     ap.add_argument("--runs", type=Path, nargs="+",
-                    default=[Path("outputs/runs/qwen7b/annotation"), Path("outputs/runs/final/annotation")])
+                    default=[Path("outputs/runs/qwen7b/annotation"), Path("outputs/runs/final/annotation"),
+                             *sorted(Path("outputs/runs/ablation").glob("*_k*"))])
     ap.add_argument("--out", type=Path, default=Path("results"))
     args = ap.parse_args()
 
@@ -94,14 +95,17 @@ def main() -> None:
                 flagged |= {(d["review_id"], i) for i in d["flags"]}
             y = [reference[k] for k in keys]
             p = [int(k in flagged) for k in keys]
-            rows.append([run.parent.name, mode, MODE_CONDITIONS[mode], sum(p),
+            label = f"ablation: {run.name}" if run.parent.name == "ablation" else run.parent.name
+            rows.append([label, mode, MODE_CONDITIONS[mode], sum(p),
                          f"{precision_score(y, p, zero_division=0):.3f}", f"{recall_score(y, p):.3f}",
                          f"{f1_score(y, p):.3f}", f"{matthews_corrcoef(y, p):.3f}"])
     header = ["run", "detection mode", "used by conditions", "sentences flagged", "precision", "recall", "F1", "MCC"]
     with open(args.out / "tables" / "annotation_detection.csv", "w", newline="") as f:
         csv.writer(f).writerows([header, *rows])
     md += ["## Sentence-level detection", "",
-           "`tables/annotation_detection.csv`. Run `qwen7b` = original v0 prompts; `final` = tuned prompts. "
+           "`tables/annotation_detection.csv`. Run `qwen7b` = original v0 prompts; `final` = tuned prompts; `ablation: <retriever>_k<k>` = "
+           "final prompts, retrieval context only, with TF-IDF or dense (bge-small) retrieval of the top k passages per sentence "
+           "(the `final` run is TF-IDF, k=1). "
            "Recall is also the share of labelled spoilers the rewriter got to edit; a missed sentence stays in the review.", "",
            "| " + " | ".join(header) + " |", "|" + "---|" * len(header),
            *["| " + " | ".join(str(c) for c in r) + " |" for r in rows], ""]

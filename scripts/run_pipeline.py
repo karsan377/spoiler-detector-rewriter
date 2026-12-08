@@ -33,13 +33,14 @@ def main() -> None:
     ap.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
     ap.add_argument("--top-k", type=int, default=1)
     ap.add_argument("--max-passages", type=int, default=8)
+    ap.add_argument("--retriever", choices=["tfidf", "dense"], default="tfidf", help="passage retriever for the retrieval condition")
     ap.add_argument("--limit", type=int, default=None, help="only the first N reviews (smoke tests)")
     ap.add_argument("--detect-only", action="store_true", help="run detection for the conditions' modes, skip rewriting")
     args = ap.parse_args()
 
     reviews = list(iter_jsonl(args.input))[: args.limit]
     movies = load_movies(args.processed)
-    cfg = PipelineConfig(top_k=args.top_k, max_passages=args.max_passages)
+    cfg = PipelineConfig(top_k=args.top_k, max_passages=args.max_passages, retriever=args.retriever)
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "run_config.json").write_text(

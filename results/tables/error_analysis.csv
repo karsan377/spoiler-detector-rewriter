@@ -1,0 +1,100 @@
+error,category,review_id,sentence_idx
+false positive,premise or setup retold,r149083,1
+false positive,premise or setup retold,r171880,1
+false positive,premise or setup retold,r171883,2
+false positive,premise or setup retold,r177521,2
+false positive,premise or setup retold,r177530,6
+false positive,premise or setup retold,r263906,4
+false positive,premise or setup retold,r263906,5
+false positive,premise or setup retold,r263906,6
+false positive,premise or setup retold,r40964,1
+false positive,premise or setup retold,r482100,6
+false positive,premise or setup retold,r482160,5
+false positive,premise or setup retold,r482160,7
+false positive,premise or setup retold,r482234,3
+false positive,premise or setup retold,r482290,3
+false positive,premise or setup retold,r482290,4
+false positive,premise or setup retold,r492598,3
+false positive,premise or setup retold,r492598,5
+false positive,premise or setup retold,r492598,6
+false positive,premise or setup retold,r492598,7
+false positive,premise or setup retold,r492598,8
+false positive,premise or setup retold,r492650,2
+false positive,premise or setup retold,r492823,2
+false positive,premise or setup retold,r492823,3
+false positive,premise or setup retold,r492823,4
+false positive,premise or setup retold,r492823,5
+false positive,premise or setup retold,r492823,6
+false positive,premise or setup retold,r527356,1
+false positive,premise or setup retold,r527370,11
+false positive,premise or setup retold,r527370,12
+false positive,premise or setup retold,r527387,0
+false positive,premise or setup retold,r527387,4
+false positive,premise or setup retold,r527387,6
+false positive,premise or setup retold,r527387,13
+false positive,premise or setup retold,r566479,4
+false positive,opinion or comment with no plot event,r149092,5
+false positive,opinion or comment with no plot event,r149115,8
+false positive,opinion or comment with no plot event,r171889,6
+false positive,opinion or comment with no plot event,r177522,12
+false positive,opinion or comment with no plot event,r177522,15
+false positive,opinion or comment with no plot event,r177522,16
+false positive,opinion or comment with no plot event,r40964,2
+false positive,opinion or comment with no plot event,r40964,3
+false positive,opinion or comment with no plot event,r482150,6
+false positive,opinion or comment with no plot event,r482150,10
+false positive,opinion or comment with no plot event,r482150,12
+false positive,opinion or comment with no plot event,r482150,13
+false positive,opinion or comment with no plot event,r492598,10
+false positive,opinion or comment with no plot event,r492650,8
+false positive,opinion or comment with no plot event,r492650,9
+false positive,opinion or comment with no plot event,r492700,6
+false positive,opinion or comment with no plot event,r527350,6
+false positive,opinion or comment with no plot event,r527395,5
+false positive,"vague hint (says there is a twist or ending, not what it is)",r103749,17
+false positive,"vague hint (says there is a twist or ending, not what it is)",r149083,10
+false positive,"vague hint (says there is a twist or ending, not what it is)",r40980,1
+false positive,"vague hint (says there is a twist or ending, not what it is)",r41295,16
+false positive,"vague hint (says there is a twist or ending, not what it is)",r482234,1
+false positive,"vague hint (says there is a twist or ending, not what it is)",r65011,2
+false positive,"vague hint (says there is a twist or ending, not what it is)",r65066,8
+false positive,real-world history,r98272,7
+false positive,real-world history,r98272,8
+false positive,borderline: minor scene detail or context next to a spoiler,r263925,7
+false positive,borderline: minor scene detail or context next to a spoiler,r263925,11
+false positive,borderline: minor scene detail or context next to a spoiler,r492650,3
+false positive,borderline: minor scene detail or context next to a spoiler,r492803,11
+false negative,"spoiler inside an opinion, critique or rhetorical question",r149092,2
+false negative,"spoiler inside an opinion, critique or rhetorical question",r40980,7
+false negative,"spoiler inside an opinion, critique or rhetorical question",r40980,10
+false negative,"spoiler inside an opinion, critique or rhetorical question",r492640,11
+false negative,"spoiler inside an opinion, critique or rhetorical question",r492670,13
+false negative,"spoiler inside an opinion, critique or rhetorical question",r492803,10
+false negative,"spoiler inside an opinion, critique or rhetorical question",r527370,13
+false negative,"spoiler inside an opinion, critique or rhetorical question",r527370,14
+false negative,"spoiler inside an opinion, critique or rhetorical question",r527370,16
+false negative,"spoiler inside an opinion, critique or rhetorical question",r566495,1
+false negative,"spoiler inside an opinion, critique or rhetorical question",r566532,10
+false negative,"spoiler inside an opinion, critique or rhetorical question",r65046,6
+false negative,"spoiler inside an opinion, critique or rhetorical question",r65046,8
+false negative,"spoiler inside an opinion, critique or rhetorical question",r65046,9
+false negative,"spoiler inside an opinion, critique or rhetorical question",r65046,10
+false negative,"spoiler inside an opinion, critique or rhetorical question",r65066,7
+false negative,presupposes a twist instead of stating it,r566479,17
+false negative,presupposes a twist instead of stating it,r566480,5
+false negative,presupposes a twist instead of stating it,r566480,7
+false negative,presupposes a twist instead of stating it,r65024,7
+false negative,presupposes a twist instead of stating it,r65024,10
+false negative,presupposes a twist instead of stating it,r65024,11
+false negative,presupposes a twist instead of stating it,r65024,13
+false negative,presupposes a twist instead of stating it,r65024,16
+false negative,presupposes a twist instead of stating it,r65046,17
+false negative,presupposes a twist instead of stating it,r65046,18
+false negative,plain plot retelling missed,r40961,14
+false negative,plain plot retelling missed,r482150,15
+false negative,plain plot retelling missed,r527370,15
+false negative,plain plot retelling missed,r527387,11
+false negative,plain plot retelling missed,r527395,1
+false negative,plain plot retelling missed,r527395,2
+false negative,plain plot retelling missed,r65011,1
+false negative,plain plot retelling missed,r65024,5

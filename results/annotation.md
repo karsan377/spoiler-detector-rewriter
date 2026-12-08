@@ -17,3 +17,6 @@ Only one completed label set, so no agreement can be computed yet.
 | qwen7b | none | deletion, review-only | 159 | 0.220 | 0.538 | 0.312 | 0.243 |
 | qwen7b | summary | summary | 144 | 0.257 | 0.569 | 0.354 | 0.293 |
 | qwen7b | retrieval | retrieval | 249 | 0.213 | 0.815 | 0.338 | 0.313 |
+| final | none | deletion, review-only | 105 | 0.286 | 0.462 | 0.353 | 0.283 |
+| final | summary | summary | 96 | 0.323 | 0.477 | 0.385 | 0.320 |
+| final | retrieval | retrieval | 146 | 0.281 | 0.631 | 0.389 | 0.337 |

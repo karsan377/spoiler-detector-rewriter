@@ -24,6 +24,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 RUNS = Path("outputs/runs")
 OUT = Path("results")
 CONDITIONS = ("deletion", "review_only", "summary", "retrieval")
+TEST_RUNS = {"qwen7b": "v0", "final": "final"}  # run directory -> label
 MODES = ("none", "summary", "retrieval")
 
 # Prompt versions, in order. The detector changed in v1-v4 and v6; v5 and v7 changed only the rewriter.
@@ -165,33 +166,38 @@ def main() -> None:
         md,
     )
 
-    # 3-4. Test sets, first full run (v0 prompts).
-    test = {s: load_json(RUNS / "qwen7b" / s / "metrics_cpu.json") for s in ("auto", "annotation")}
+    # 3-4. Test sets: first run (v0 prompts) and final run (tuned prompts).
+    test = {(run, s): load_json(RUNS / run / s / "metrics_cpu.json") for run in TEST_RUNS for s in ("auto", "annotation")}
     cols = ["judge_flag_rate_before", "judge_flag_rate_after", "judge_prob_drop", "edit_rate_flagged",
             "edit_rate_clean", "sentences_kept", "words_kept"]
     rows = []
     for s in ("auto", "annotation"):
         for c in CONDITIONS:
-            m = test[s][c]
-            rows.append([s, c, m["n_reviews"], *(fmt_ci(m[k]) for k in cols)])
+            for run, name in TEST_RUNS.items():
+                m = test[(run, s)][c]
+                rows.append([s, c, name, m["n_reviews"], *(fmt_ci(m[k]) for k in cols)])
     write_table(
-        "test_conditions", "Test sets: four conditions, first full run (v0 prompts)",
-        "Qwen2.5-7B-Instruct, greedy. Run with the original v0 prompts, before prompt tuning; to be re-run with the final prompts. "
-        "`edit_rate_clean` = share of IMDb non-spoiler reviews that were edited (over-editing).",
-        ["set", "condition", "n", *cols], rows, md,
+        "test_conditions", "Test sets: four conditions, v0 prompts vs final prompts",
+        "Qwen2.5-7B-Instruct, greedy. `v0` = original prompts (first run); `final` = tuned prompts (v7 detector and cut-and-fill "
+        "rewriter with fixed fillers). `edit_rate_flagged` / `edit_rate_clean` = share of IMDb spoiler / non-spoiler reviews that "
+        "were edited (edits to non-spoiler reviews are over-editing).",
+        ["set", "condition", "prompts", "n", *cols], rows, md,
     )
     rows = []
     for s in ("auto", "annotation"):
-        for mode, d in test[s]["detection"].items():
-            rows.append([s, mode, *(f"{d[k]:.3f}" for k in ("sentence_flag_rate_spoiler", "sentence_flag_rate_clean",
-                                                          "review_any_flag_spoiler", "review_any_flag_clean", "review_auc"))])
+        for mode in MODES:
+            for run, name in TEST_RUNS.items():
+                d = test[(run, s)]["detection"][mode]
+                rows.append([s, mode, name, *(f"{d[k]:.3f}" for k in ("sentence_flag_rate_spoiler", "sentence_flag_rate_clean",
+                                                                    "review_any_flag_spoiler", "review_any_flag_clean", "review_auc"))])
     det_header = ["flag rate, spoiler reviews", "flag rate, clean reviews", "any flag, spoiler reviews",
                   "any flag, clean reviews", "review AUC"]
     write_table(
-        "test_detection", "Test sets: detection by context mode, first full run (v0 prompts)",
-        "Flag rate = mean share of a review's sentences flagged. Review AUC uses that share to separate IMDb spoiler from non-spoiler reviews. "
-        "Sentence-level precision/recall needs the human labels (not yet collected).",
-        ["set", "mode", *det_header], rows, md,
+        "test_detection", "Test sets: detection by context mode against the IMDb review label",
+        "Flag rate = mean share of a review's sentences flagged. Review AUC uses that share to separate IMDb spoiler from "
+        "non-spoiler reviews. The annotation set's 10 non-spoiler reviews were chosen for heavy plot talk, so its AUC is low by design. "
+        "Sentence-level precision/recall is in annotation.md (`scripts/score_annotation.py`).",
+        ["set", "mode", "prompts", *det_header], rows, md,
     )
 
     # 5. Dev detection by version.
@@ -222,6 +228,45 @@ def main() -> None:
         "The judge's top features (`killed`, `died`, `ending`) also fire on premise text, so it cannot tell a targeted edit from a blanket one.",
         ["version", "condition", "judge prob drop", "judge flag rate after", "clean reviews edited", "words kept", "rewriter"], rows, md,
     )
+    # 7. Quality metrics (scripts/quality_metrics.py), on edited reviews only.
+    qrows = []
+    for s_ in ("auto", "annotation"):
+        for c in CONDITIONS:
+            for run, name in TEST_RUNS.items():
+                qp = RUNS / run / s_ / "metrics_quality.json"
+                if not qp.exists() or c not in (q := load_json(qp)):
+                    continue
+                m = q[c]
+                qrows.append([s_, c, name, m["n_edited_reviews"], fmt_ci(m["sentiment_abs_change"]), fmt_ci(m["sentiment_label_kept"]),
+                              fmt_ci(m["bertscore_f1"]), fmt_ci(m["perplexity_ratio_median"]),
+                              fmt_ci(m["sentence_perplexity_ratio_median"]) if "sentence_perplexity_ratio_median" in m else "n/a",
+                              fmt_ci(m["sentence_perplexity_worse_share"]) if "sentence_perplexity_worse_share" in m else "n/a"])
+    if qrows:
+        write_table(
+            "quality", "Quality of edited reviews: sentiment, meaning, fluency",
+            "Edited reviews only. Sentiment: DistilBERT SST-2 P(positive), mean absolute change and share with the same label. "
+            "BERTScore F1 (roberta-large, baseline-rescaled) between original and edited review. Perplexity: GPT-2, edited / original; "
+            "median ratio for whole reviews and for each rewritten sentence against its original (above 1 = less fluent), and the "
+            "share of rewritten sentences that got worse.",
+            ["set", "condition", "prompts", "edited reviews", "sentiment |change|", "sentiment label kept", "BERTScore F1",
+             "review perplexity ratio", "rewritten-sentence perplexity ratio", "rewritten sentences less fluent"], qrows, md,
+        )
+
+    # 8. Retrieval check: does the top passage contain the spoiled event? (judged by Claude)
+    rc = OUT / "tables" / "retrieval_check.csv"
+    if rc.exists():
+        r_ = list(csv.DictReader(open(rc)))
+        t = sum(int(x["tfidf_top1_has_event"]) for x in r_)
+        d = sum(int(x["dense_top1_has_event"]) for x in r_)
+        e = sum(int(x["tfidf_top1_has_event"]) or int(x["dense_top1_has_event"]) for x in r_)
+        md += ["## Retrieval check: does the top passage contain the spoiled event?", "",
+               f"`tables/retrieval_check.csv`. For each of the {len(r_)} labelled spoiler sentences in the annotation set, the "
+               "top-1 synopsis passage from each retriever, judged by Claude for whether it describes the event the sentence spoils "
+               "(passages read up to about 330 characters, so the counts are conservative).", "",
+               "| retriever | top passage has the event | share |", "|---|---|---|",
+               f"| TF-IDF | {t} | {t / len(r_):.0%} |", f"| dense (bge-small) | {d} | {d / len(r_):.0%} |",
+               f"| either | {e} | {e / len(r_):.0%} |", ""]
+
     (OUT / "tables.md").write_text("\n".join(md))
 
     # Figure 1: detection flag rates by version, one panel per mode.
@@ -241,28 +286,59 @@ def main() -> None:
     fig.savefig(OUT / "figures" / "dev_detection_by_version.png", dpi=200)
     plt.close(fig)
 
-    # Figure 2: test-set conditions, judge drop and words kept (v0 prompts).
-    m = test["auto"]
+    # Figure 2: test-set conditions, v0 vs final prompts (auto set).
     labels = ["deletion", "review-only", "summary", "retrieval"]
-    fig, axes = plt.subplots(1, 2, figsize=(9, 2.8))
-    for ax, key, title in zip(axes, ("judge_prob_drop", "words_kept"),
-                              ("drop in judge's spoiler probability (higher = more removed)", "share of words kept (higher = more preserved)")):
-        for y, c in enumerate(CONDITIONS):
-            mean, lo, hi = m[c][key]
-            ax.plot([lo, hi], [y, y], color=BLUE, lw=2, solid_capstyle="round")
-            ax.plot(mean, y, "o", color=BLUE, ms=8, markeredgecolor="white", markeredgewidth=2)
-            ax.text(mean, y - 0.2, f"{mean:.3f}", fontsize=8, color=INK2, ha="center", va="bottom")
+    series = [("qwen7b", "v0 prompts", ORANGE, -0.17), ("final", "final prompts", BLUE, 0.17)]
+    panels = [("judge_prob_drop", "drop in judge's spoiler probability\n(higher = more removed)"),
+              ("words_kept", "share of words kept\n(higher = more preserved)"),
+              ("edit_rate_clean", "share of non-spoiler reviews edited\n(lower = less over-editing)")]
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4), sharey=True)
+    for ax, (key, title) in zip(axes, panels):
+        for run, name, color, dy in series:
+            m = test[(run, "auto")]
+            for y, c in enumerate(CONDITIONS):
+                mean, lo, hi = m[c][key]
+                ax.plot([lo, hi], [y + dy, y + dy], color=color, lw=2, solid_capstyle="round")
+                ax.plot(mean, y + dy, "o", color=color, ms=7, markeredgecolor="white", markeredgewidth=2,
+                        label=name if y == 0 else None)
         ax.set_yticks(range(4), labels)
-        ax.set_ylim(3.5, -0.75)  # top-to-bottom, with room for the top label
+        ax.set_ylim(3.6, -0.6)
         ax.set_title(title, fontsize=9, color=INK, loc="left")
         style(ax)
         ax.grid(axis="y", visible=False)
         ax.grid(axis="x", color=GRID, linewidth=0.8)
-    fig.suptitle("Test set (auto, 500 reviews), first run with v0 prompts: deletion removes most, rewriting keeps most",
+    axes[0].legend(frameon=False, fontsize=8, loc="lower right")
+    fig.suptitle("Test set (auto, 500 reviews): tuned prompts over-edit less and keep more words, but the judge sees less removed",
                  fontsize=10, color=INK, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(OUT / "figures" / "test_conditions.png", dpi=200)
     plt.close(fig)
+
+    # Figure 4: sentence-level detection against the reference labels (from scripts/score_annotation.py).
+    ann = OUT / "tables" / "annotation_detection.csv"
+    if ann.exists():
+        arows = list(csv.DictReader(open(ann)))
+        fig, axes = plt.subplots(1, 3, figsize=(10, 3), sharey=True)
+        for ax, metric in zip(axes, ("precision", "recall", "F1")):
+            for k, (run, name, color, _) in enumerate(series):
+                vals = [float(next(r[metric] for r in arows if r["run"] == run and r["detection mode"] == m)) for m in MODES]
+                xs = [i + (k - 0.5) * 0.36 for i in range(3)]
+                ax.bar(xs, vals, width=0.34, color=color, label=name)
+                for x, v in zip(xs, vals):
+                    ax.text(x, v + 0.015, f"{v:.2f}", ha="center", fontsize=7, color=INK2)
+            ax.set_xticks(range(3), MODES)
+            ax.set_title(metric, fontsize=10, color=INK, loc="left")
+            style(ax)
+        axes[0].set_ylabel("against reference sentence labels", color=INK2, fontsize=8)
+        axes[0].set_xlabel("detection context", color=INK2, fontsize=8)
+        axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+        fig.suptitle("Annotation set (60 reviews, 733 sentences): tuning traded recall for precision; F1 rose in every context",
+                     fontsize=10, color=INK, x=0.01, ha="left")
+        fig.text(0.01, 0.005, "Reference labels written by Claude (an LLM), not human annotators; see annotation.md.",
+                 fontsize=7, color=INK2)
+        fig.tight_layout(rect=(0, 0.04, 1, 1))
+        fig.savefig(OUT / "figures" / "annotation_detection.png", dpi=200)
+        plt.close(fig)
 
     # Figure 3: rewriter trade-off on dev, summary condition.
     fig, ax = plt.subplots(figsize=(6, 4))

@@ -1,7 +1,13 @@
-set,mode,"flag rate, spoiler reviews","flag rate, clean reviews","any flag, spoiler reviews","any flag, clean reviews",review AUC
-auto,none,0.214,0.160,0.720,0.568,0.581
-auto,summary,0.200,0.119,0.740,0.504,0.625
-auto,retrieval,0.326,0.278,0.944,0.816,0.563
-annotation,none,0.209,0.210,0.840,0.800,0.503
-annotation,summary,0.192,0.197,0.820,0.700,0.476
-annotation,retrieval,0.352,0.357,0.980,0.900,0.505
+set,mode,prompts,"flag rate, spoiler reviews","flag rate, clean reviews","any flag, spoiler reviews","any flag, clean reviews",review AUC
+auto,none,v0,0.214,0.160,0.720,0.568,0.581
+auto,none,final,0.134,0.095,0.600,0.440,0.582
+auto,summary,v0,0.200,0.119,0.740,0.504,0.625
+auto,summary,final,0.101,0.070,0.544,0.412,0.574
+auto,retrieval,v0,0.326,0.278,0.944,0.816,0.563
+auto,retrieval,final,0.164,0.098,0.752,0.468,0.648
+annotation,none,v0,0.209,0.210,0.840,0.800,0.503
+annotation,none,final,0.139,0.189,0.700,0.700,0.428
+annotation,summary,v0,0.192,0.197,0.820,0.700,0.476
+annotation,summary,final,0.129,0.176,0.720,0.700,0.403
+annotation,retrieval,v0,0.352,0.357,0.980,0.900,0.505
+annotation,retrieval,final,0.216,0.153,0.880,0.700,0.630
