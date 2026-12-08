@@ -317,25 +317,30 @@ def main() -> None:
     # Figure 4: sentence-level detection against the reference labels (from scripts/score_annotation.py).
     ann = OUT / "tables" / "annotation_detection.csv"
     if ann.exists():
-        arows = list(csv.DictReader(open(ann)))
-        fig, axes = plt.subplots(1, 3, figsize=(10, 3), sharey=True)
+        arows = [r for r in csv.DictReader(open(ann)) if r.get("review set", "all 200") == "all 200"]
+        n_rev = arows[0].get("reviews", "?")
+        fig, axes = plt.subplots(1, 3, figsize=(10, 3.2), sharey=True)
         for ax, metric in zip(axes, ("precision", "recall", "F1")):
             for k, (run, name, color, _) in enumerate(series):
-                vals = [float(next(r[metric] for r in arows if r["run"] == run and r["detection mode"] == m)) for m in MODES]
+                sel = [next(r for r in arows if r["run"] == run and r["detection mode"] == m) for m in MODES]
+                vals = [float(r[metric]) for r in sel]
+                lo = [v - float(r[f"{metric} lo"]) for v, r in zip(vals, sel)]
+                hi = [float(r[f"{metric} hi"]) - v for v, r in zip(vals, sel)]
                 xs = [i + (k - 0.5) * 0.36 for i in range(3)]
                 ax.bar(xs, vals, width=0.34, color=color, label=name)
-                for x, v in zip(xs, vals):
-                    ax.text(x, v + 0.015, f"{v:.2f}", ha="center", fontsize=7, color=INK2)
+                ax.errorbar(xs, vals, yerr=[lo, hi], fmt="none", ecolor=INK2, elinewidth=1, capsize=2)
+                for x, v, h in zip(xs, vals, hi):
+                    ax.text(x, v + h + 0.015, f"{v:.2f}", ha="center", fontsize=7, color=INK2)
             ax.set_xticks(range(3), MODES)
             ax.set_title(metric, fontsize=10, color=INK, loc="left")
             style(ax)
         axes[0].set_ylabel("against reference sentence labels", color=INK2, fontsize=8)
         axes[0].set_xlabel("detection context", color=INK2, fontsize=8)
         axes[0].legend(frameon=False, fontsize=8, loc="upper left")
-        fig.suptitle("Annotation set (60 reviews, 733 sentences): tuning traded recall for precision; F1 rose in every context",
+        fig.suptitle(f"{n_rev} labelled test reviews: tuning traded recall for precision; F1 rose in every context",
                      fontsize=10, color=INK, x=0.01, ha="left")
-        fig.text(0.01, 0.005, "Reference labels written by Claude (an LLM), not human annotators; see annotation.md.",
-                 fontsize=7, color=INK2)
+        fig.text(0.01, 0.005, "Whiskers: 95% bootstrap intervals over reviews. Reference labels written by Claude (an LLM), "
+                 "not human annotators; see annotation.md.", fontsize=7, color=INK2)
         fig.tight_layout(rect=(0, 0.04, 1, 1))
         fig.savefig(OUT / "figures" / "annotation_detection.png", dpi=200)
         plt.close(fig)

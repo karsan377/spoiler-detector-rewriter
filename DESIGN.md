@@ -57,7 +57,7 @@ Non-spoiler reviews retell the premise and name characters, so they overlap the 
 
 **Human annotation:** each group member labels independently; disagreements are resolved by discussion. Record the guideline version. Report agreement (for example, Cohen's kappa over the sentence labels for each pair of annotators).
 
-**What was done instead:** the group did not collect human labels. Claude (Anthropic's LLM) labelled all 733 `annotation` sentences against the detector's spoiler definition, with each movie's premise as context (65 spoilers; `data/annotation/labels_claude.csv`). These are LLM labels and must be reported as such. Only 25 of the 50 IMDb-tagged spoiler reviews contain a spoiler sentence by these labels, so IMDb's user tags are a noisy label.
+**What was done instead:** the group did not collect human labels. Claude (Anthropic's LLM) labelled all 733 `annotation` sentences against the detector's spoiler definition, with each movie's premise as context (64 spoilers; `data/annotation/labels_claude.csv`). Because 60 reviews gave intervals too wide to separate prompt versions, Claude also labelled 140 more test reviews drawn from `auto` (70 IMDb-spoiler, 70 not, seed 42; 1,589 sentences, 99 spoilers; `data/annotation/labels_claude_auto.csv`), for 200 labelled reviews in all. These are LLM labels and must be reported as such. Only 58 of the 120 IMDb-tagged spoiler reviews contain a spoiler sentence by these labels, and 10 of the 70 untagged extra reviews do, so IMDb's user tags are a noisy label.
 
 ## 3. Components
 

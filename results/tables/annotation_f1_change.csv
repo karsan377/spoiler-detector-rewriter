@@ -1,0 +1,7 @@
+comparison,review set,detection mode,F1 change,lo,hi,share of resamples > 0
+final - qwen7b,all 200,none,0.097,0.040,0.150,1.000
+final - qwen7b,all 200,summary,0.077,0.025,0.131,0.999
+final - qwen7b,all 200,retrieval,0.101,0.056,0.143,1.000
+final - qwen7b,annotation 60,none,0.041,-0.054,0.135,0.798
+final - qwen7b,annotation 60,summary,0.032,-0.045,0.117,0.790
+final - qwen7b,annotation 60,retrieval,0.052,-0.030,0.138,0.889

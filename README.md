@@ -24,7 +24,7 @@ The experiments are finished. Everything the paper needs is in [results/](result
 | `dev` | 200 | prompt tuning |
 | `guideline` | 20 | prompt tuning |
 
-**Sentence labels are LLM labels.** The group did not do the human annotation. Instead, Claude (Anthropic's LLM) labelled all 733 `annotation` sentences, using the detector's spoiler definition and each movie's premise as context: 65 sentences are spoilers. The labels are in `data/annotation/labels_claude.csv`, and a copy without the review text is in `results/labels_claude.csv`. The paper must call them LLM labels, not human annotation, and note that sharing the definition with the detector may favour it. `scripts/score_annotation.py` scores the detector against them. If anyone completes a human sheet, it switches automatically to the human majority vote and also reports agreement.
+**Sentence labels are LLM labels.** The group did not do the human annotation. Instead, Claude (Anthropic's LLM) labelled all 733 `annotation` sentences (64 spoilers), plus the 1,589 sentences of 140 more test reviews drawn from `auto` (70 IMDb-spoiler, 70 not, seed 42; 99 spoilers), using the detector's spoiler definition and each movie's premise as context. That makes 200 labelled reviews, 2,322 sentences and 163 spoilers. The labels are in `data/annotation/labels_claude.csv` and `data/annotation/labels_claude_auto.csv`, and copies without the review text are in `results/`. The paper must call them LLM labels, not human annotation, and note that sharing the definition with the detector may favour it. `scripts/score_annotation.py` scores the detector against them. If anyone completes a human sheet, it switches automatically to the human majority vote and also reports agreement.
 
 **Done**
 - **Data:** 573,913 IMDb reviews, of which 538,828 belong to the 1,339 movies with a usable plot summary and synopsis. The data is split by movie and sampled into the sets above ([DESIGN.md](DESIGN.md) section 2).
@@ -32,10 +32,11 @@ The experiments are finished. Everything the paper needs is in [results/](result
 - **Judge:** TF-IDF plus logistic regression, with a test AUC of 0.72. It was cleaned of two shortcuts: spoiler-warning lines and reviewer identity.
 - **Prompt tuning:** v0 to v7, on `dev` and `guideline` only ([DESIGN.md](DESIGN.md) section 3.4).
 - **Two full test-set runs:** the original prompts (`outputs/runs/qwen7b`) and the final prompts (`outputs/runs/final`).
-- **Detection against the sentence labels, v0 → final:**
-  - F1 rose in every context: none 0.31 → 0.35, summary 0.35 → 0.39, retrieval 0.34 → 0.39.
+- **Detection against the sentence labels, v0 → final (200 reviews):**
+  - F1 rose in every context: none 0.27 → 0.37, summary 0.32 → 0.40, retrieval 0.30 → 0.40. Each gain is significant by a paired bootstrap over reviews (95% CIs exclude zero); on the first 60 reviews alone it was not.
   - Precision rose and recall fell: tuning traded missed spoilers for fewer false flags.
   - Plot context helps. Retrieval misses the fewest spoilers.
+- **Spoilers actually removed** (`scripts/score_removal.py`, judged by Claude): of the 163 labelled spoilers, final prompts remove 27-36% in the rewriting conditions (v0: 13-25%) and deletion 49%. Among the spoilers it edits, the final rewriter removes 54-60%, versus 27-31% for v0's paraphrases, which mostly restated the event in softer words.
 - **Over-editing fell:** the share of IMDb non-spoiler reviews edited went 57% → 44% (none), 50% → 40% (summary) and 81% → 46% (retrieval).
 - **Quality metrics** (`scripts/quality_metrics.py`):
   - The final rewriter keeps meaning better (BERTScore 0.88-0.90, up from 0.80-0.84).
@@ -48,8 +49,8 @@ The experiments are finished. Everything the paper needs is in [results/](result
 - **Trade-off:** no rewriter we tried managed all three of removing the spoiler, keeping the reviewer's words, and staying grammatical. This is a main result for the paper.
 - **Review checker:** `scripts/check_review.py` runs the system on any review you paste in (see "Checking a review" below).
 
-**In progress**
-- **Retriever ablation:** TF-IDF against dense (bge-small) retrieval, with 1 or 3 passages per sentence. It runs detection only on `annotation` (`--retriever`, `--top-k`), and the results go into `results/annotation.md`.
+- **Retriever ablation** (detection only, `annotation` set, `outputs/runs/ablation`): TF-IDF vs dense (bge-small), 1 or 3 passages per sentence. All four give F1 0.38-0.40 with overlapping intervals, so the retriever and k don't matter. This fits the retrieval check: the retrieved passage rarely contains the spoiled event.
+- **Label check sheet:** `data/annotation/label_check.csv` (10 reviews, with movie titles and premises) for a person or another LLM to check Claude's labels; `python scripts/score_label_check.py` reports agreement. One inconsistency found in such a check was fixed: vague mentions of Batman being framed (Batman Returns) are now 0 in both reviews, r492640 #11 changed (noted in the labels file).
 
 **Next**
 1. **The paper:** 8 pages, ACL format. Draft in the Google Doc, then move to Overleaf.
@@ -175,12 +176,13 @@ The judge step is optional: if the judge has been trained, the checker also prin
 
 ## Annotation
 
-Sentence labels for the `annotation` set were written by Claude, an LLM (`data/annotation/labels_claude.csv`; see Status above). The blank human sheets, `data/annotation/sheet_<name>.csv` (one row per sentence, with a `spoiler (1/0)` column), are still there. They hide the review's IMDb `is_spoiler` label, so labelling is blind. A sheet counts once every row has a 0 or 1. `python scripts/score_annotation.py` then uses the human majority vote as the reference and reports Cohen's kappa between every pair of label sets, Claude included.
+Sentence labels for the `annotation` set and for 140 extra `auto` reviews were written by Claude, an LLM (`data/annotation/labels_claude.csv`, `data/annotation/labels_claude_auto.csv`; see Status above). `python scripts/score_annotation.py` scores the detector on all 200 reviews and on the 60 alone, with review-level bootstrap CIs and a paired bootstrap for the v0 → final F1 change. The blank human sheets, `data/annotation/sheet_<name>.csv` (one row per sentence, with a `spoiler (1/0)` column), are still there. They hide the review's IMDb `is_spoiler` label, so labelling is blind. A sheet counts once every row has a 0 or 1. `python scripts/score_annotation.py` then uses the human majority vote as the reference and reports Cohen's kappa between every pair of label sets, Claude included.
 
 ## AI use
 
 Per the course policy, all LLM use must be disclosed in the paper:
 - **Code:** written with help from Claude (Anthropic), reviewed and tested (`tests/`).
-- **Sentence labels:** the `annotation` set's reference labels were written by Claude.
+- **Sentence labels:** the reference labels for all 200 labelled test reviews (`annotation` plus 140 from `auto`) were written by Claude.
 - **Error analysis:** the error categories and the retrieval-check judgments were assigned by Claude.
+- **Spoiler-removal check:** whether each rewritten spoiler sentence still reveals the event was judged by Claude (`results/tables/removal_judgments.csv`).
 - **Model under study:** Qwen2.5-7B-Instruct is the system being evaluated.

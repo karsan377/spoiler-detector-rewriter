@@ -1,0 +1,9 @@
+run,condition,labelled spoilers,not flagged (left in),deleted,"rewritten, spoiler gone","rewritten, still reveals",share removed,share removed lo,share removed hi,removed among edited
+qwen7b,deletion,163,84,79,0,0,0.485,0.395,0.581,1.000
+qwen7b,review_only,163,84,0,21,58,0.129,0.077,0.191,0.266
+qwen7b,summary,163,73,0,26,64,0.160,0.107,0.220,0.289
+qwen7b,retrieval,163,32,0,41,90,0.252,0.187,0.318,0.313
+final,deletion,163,84,79,0,0,0.485,0.399,0.577,1.000
+final,review_only,163,84,0,47,32,0.288,0.222,0.361,0.595
+final,summary,163,81,1,43,38,0.270,0.208,0.338,0.537
+final,retrieval,163,60,1,58,44,0.362,0.299,0.427,0.573
