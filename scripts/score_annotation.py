@@ -1,17 +1,12 @@
-"""Score the detector against sentence labels, and measure agreement between label sets.
+"""Score the detector against the sentence labels.
 
 Usage:
     python scripts/score_annotation.py [--runs qwen7b final] [--boot 2000]
 
-Label files in data/annotation/:
-  - sheet_<name>.csv: human annotators, annotation set (60 reviews). Counts once every row is 0 or 1.
-  - labels_claude.csv: labels written by Claude (an LLM, not a person), annotation set.
-  - labels_claude_auto.csv: Claude's labels for 140 extra test reviews drawn from the auto set
+Label files in data/annotation/, written by Claude (an LLM, not human annotation):
+  - labels_claude.csv: the annotation set (60 reviews).
+  - labels_claude_auto.csv: 140 extra test reviews drawn from the auto set
     (70 IMDb-spoiler, 70 not; seed 42).
-
-Reference labels for the annotation set: the majority vote of the completed human sheets (ties
-count as spoiler), or Claude's labels if no human sheet is complete. The 140 extra reviews only
-have Claude's labels. Every output says which was used.
 
 Two review sets are scored:
   - "all 200": the annotation set (detections from runs/<run>/annotation) plus the 140 extra
@@ -21,18 +16,17 @@ Two review sets are scored:
 
 Precision, recall and F1 come with 95% bootstrap intervals that resample whole reviews.
 
-Writes results/tables/annotation_agreement.csv, results/tables/annotation_detection.csv and
+Writes results/tables/annotation_detection.csv, results/tables/annotation_f1_change.csv and
 results/annotation.md.
 """
 
 import argparse
 import csv
-import itertools
 import json
 from pathlib import Path
 
 import numpy as np
-from sklearn.metrics import cohen_kappa_score, matthews_corrcoef
+from sklearn.metrics import matthews_corrcoef
 
 MODES = ("none", "summary", "retrieval")
 MODE_CONDITIONS = {"none": "deletion, review-only", "summary": "summary", "retrieval": "retrieval"}
@@ -119,26 +113,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("results"))
     args = ap.parse_args()
 
-    sheets = {}
-    for path in sorted(args.annotation.glob("*.csv")):
-        if path.stem in ("labels_claude_auto", "label_check"):
-            continue
-        name = "claude" if path.stem == "labels_claude" else path.stem.removeprefix("sheet_")
-        labels = read_labels(path)
-        if labels is None:
-            print(f"skipping {path.name}: not every row is labelled")
-        else:
-            sheets[name] = labels
-    humans = [n for n in sheets if n != "claude"]
-    if humans:
-        keys = sorted(sheets[humans[0]])
-        ref_ann = {k: int(2 * sum(sheets[h][k] for h in humans) >= len(humans)) for k in keys}
-        source = f"annotation set: majority vote of human annotators ({', '.join(humans)})"
-    elif "claude" in sheets:
-        ref_ann = sheets["claude"]
-        source = "annotation set: Claude (LLM) labels, not human annotation"
-    else:
-        raise SystemExit("no completed label files in " + str(args.annotation))
+    ref_ann = read_labels(args.annotation / "labels_claude.csv")
+    if ref_ann is None:
+        raise SystemExit("labels_claude.csv has unlabelled rows")
+    source = "annotation set: Claude (LLM) labels, not human annotation"
     auto_path = args.annotation / "labels_claude_auto.csv"
     ref_auto = read_labels(auto_path) if auto_path.exists() else None
     if ref_auto:
@@ -158,19 +136,6 @@ def main() -> None:
     if ref_auto:
         md += [f"| extra 140 (from auto) | {n_rev(ref_auto)} | {len(ref_auto)} | {sum(ref_auto.values())} |",
                f"| all 200 | {n_rev(ref_all)} | {len(ref_all)} | {sum(ref_all.values())} |"]
-    md.append("")
-
-    # Agreement between every pair of label sets (annotation set only: that is where human sheets live).
-    keys = sorted(ref_ann)
-    agreement = [[a, b, f"{cohen_kappa_score([sheets[a][k] for k in keys], [sheets[b][k] for k in keys]):.3f}"]
-                 for a, b in itertools.combinations(sheets, 2)]
-    with open(args.out / "tables" / "annotation_agreement.csv", "w", newline="") as f:
-        csv.writer(f).writerows([["annotator A", "annotator B", "Cohen's kappa"], *agreement])
-    md += ["## Agreement", "", "`tables/annotation_agreement.csv`.", ""]
-    if agreement:
-        md += ["| annotator A | annotator B | Cohen's kappa |", "|---|---|---|", *[f"| {a} | {b} | {k} |" for a, b, k in agreement]]
-    else:
-        md.append("Only one completed label set, so no agreement can be computed yet.")
     md.append("")
 
     # Detection quality per run, review set and context mode.

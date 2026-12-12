@@ -152,10 +152,10 @@ def main() -> None:
         md,
     )
 
-    # 2. Synopsis overlap as a label source (computed during data prep; numbers from DESIGN.md section 2).
+    # 2. Synopsis overlap as a label source (computed during data prep).
     write_table(
         "synopsis_overlap", "TF-IDF overlap with the synopsis does not identify spoilers",
-        "Val split, against the review-level IMDb label. From the data-preparation analysis (DESIGN.md section 2).",
+        "Val split, against the review-level IMDb label. From the data-preparation analysis.",
         ["overlap signal", "AUC"],
         [
             ["sentence: max overlap with any synopsis passage", "0.528"],

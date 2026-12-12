@@ -1,4 +1,4 @@
-"""Model-based quality metrics for a pipeline run (DESIGN.md sections 5.2-5.3).
+"""Model-based quality metrics for a pipeline run.
 
 Usage:
     python scripts/quality_metrics.py --run outputs/runs/final/auto [--run ...]

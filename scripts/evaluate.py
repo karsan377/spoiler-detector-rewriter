@@ -1,4 +1,4 @@
-"""CPU metrics for a pipeline run (section 5 of DESIGN.md).
+"""CPU metrics for a pipeline run.
 
 Usage:
     python scripts/evaluate.py --run outputs/runs/qwen7b [--judge outputs/judges/tfidf]

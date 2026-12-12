@@ -1,21 +1,19 @@
 """Build the evaluation sets from the test and guideline splits.
 
 Usage:
-    python scripts/build_eval_sets.py [--annotators josh karthik marcos achintya]
+    python scripts/build_eval_sets.py
 
 Outputs (all under data/, which is gitignored because it holds review text):
-    data/eval_sets/annotation.jsonl  ~60 test reviews for sentence-level human labels:
+    data/eval_sets/annotation.jsonl  ~60 test reviews for sentence-level labels:
                                      50 spoiler-flagged, 10 unflagged. The unflagged ones are
                                      the reviews with the most plot overlap, so they test
                                      over-editing on hard cases (plot talk that is not a spoiler).
     data/eval_sets/auto.jsonl        500 other test reviews (250/250) for automatic metrics.
     data/eval_sets/guideline.jsonl   20 guideline-split reviews for prompt and guideline work.
     data/eval_sets/dev.jsonl         200 validation-split reviews (100/100) for prompt tuning metrics.
-    data/annotation/sheet_<name>.csv one blank labelling sheet per annotator, one row per sentence.
 """
 
 import argparse
-import csv
 import random
 from collections import defaultdict
 from pathlib import Path
@@ -38,14 +36,13 @@ def main() -> None:
     ap.add_argument("--annotation-clean", type=int, default=10)
     ap.add_argument("--auto-per-class", type=int, default=250)
     ap.add_argument("--dev-per-class", type=int, default=100)
-    ap.add_argument("--annotators", nargs="*", default=[])
     args = ap.parse_args()
     rng = random.Random(args.seed)
 
     movies = load_movies(args.processed)
     test = [r for r in load_reviews(args.processed, "test") if length_ok(r, 4, 20)]
 
-    # Annotation set: a few movies, several reviews each, so annotators learn each plot once.
+    # Annotation set: a few movies, several reviews each, so each plot only has to be learned once when labelling.
     by_movie = defaultdict(list)
     for r in test:
         by_movie[r["movie_id"]].append(r)
@@ -91,22 +88,6 @@ def main() -> None:
         print(f"{name}: {n} reviews, {sum(r['is_spoiler'] for r in rows)} flagged, "
               f"{sum(len(r['sentences']) for r in rows)} sentences")
     print(f"annotation movies: {', '.join(chosen_movies)}")
-
-    sheet_dir = args.out / "annotation"
-    sheet_dir.mkdir(parents=True, exist_ok=True)
-    for name in args.annotators:
-        path = sheet_dir / f"sheet_{name}.csv"
-        if path.exists():
-            print(f"exists, not overwriting: {path}")
-            continue
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            # is_spoiler is deliberately left out so annotators label blind.
-            w.writerow(["review_id", "movie_id", "sentence_idx", "sentence", "spoiler (1/0)", "notes"])
-            for r in annotation:
-                for i, s in enumerate(r["sentences"]):
-                    w.writerow([r["review_id"], r["movie_id"], i, s, "", ""])
-        print(f"wrote {path}")
 
 
 if __name__ == "__main__":
